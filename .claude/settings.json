@@ -51,7 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-sync python scripts/claude_aegis_guard.py pre-tool"
+            "command": "uv run --no-sync python -m scripts.claude_aegis_guard pre-tool"
           }
         ]
       }
@@ -62,7 +62,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-sync python scripts/claude_aegis_guard.py post-tool"
+            "command": "uv run --no-sync python -m scripts.claude_aegis_guard post-tool"
           }
         ]
       }
@@ -73,7 +73,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-sync python scripts/claude_aegis_guard.py stop-gate"
+            "command": "uv run --no-sync python -m scripts.claude_aegis_guard stop-gate"
           }
         ]
       }
