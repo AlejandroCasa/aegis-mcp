@@ -1,0 +1,36 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "${AEGIS_MCP_HOME}",
+        "python",
+        "-m",
+        "app.stdio_wrap",
+        "--server-name",
+        "filesystem-mcp",
+        "--agent-id",
+        "${AEGIS_AGENT_ID}",
+        "--environment",
+        "prod",
+        "--policy",
+        "${AEGIS_POLICY_PATH}",
+        "--db-path",
+        "${AEGIS_DB_PATH}",
+        "--",
+        "npx",
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "${WORKSPACE_DIR}"
+      ],
+      "env": {
+        "AEGIS_POLICY_PATH": "${AEGIS_POLICY_PATH}",
+        "AEGIS_POLICY_MODE": "enforce",
+        "AEGIS_ENVIRONMENT": "prod",
+        "AEGIS_SIGNING_KEY_PATH": "${AEGIS_SIGNING_KEY_PATH}"
+      }
+    }
+  }
+}

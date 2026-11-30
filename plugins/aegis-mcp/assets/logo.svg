@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-labelledby="aegis-mcp-logo-title">
+  <title id="aegis-mcp-logo-title">Aegis-MCP shield and lock</title>
+  <path d="M64 6 L114 24 V60 C114 92 92 114 64 122 C36 114 14 92 14 60 V24 Z" fill="#0B4F9C" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M64 16 L105 31 V60 C105 86 87 104 64 111 Z" fill="#073A75"/>
+  <path d="M50 58 V48 C50 40 56 34 64 34 C72 34 78 40 78 48 V58" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round"/>
+  <rect x="40" y="56" width="48" height="38" rx="6" fill="#FFFFFF"/>
+  <circle cx="64" cy="71" r="6" fill="#0B4F9C"/>
+  <rect x="61" y="73" width="6" height="12" rx="2" fill="#0B4F9C"/>
+</svg>

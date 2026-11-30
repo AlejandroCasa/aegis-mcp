@@ -141,6 +141,10 @@ Replace the server's `command`/`args` in your host's `mcpServers` config with th
 - **Session**: one `stdio-<32 hex>` session id per wrapper lifetime binds taint tracking and ledger v2 entries across every call.
 - **Secret hygiene**: every `AEGIS_*` variable (e.g. `AEGIS_API_KEY`, `AEGIS_DLP_HMAC_KEY`) is stripped from the server's environment; the server is spawned with `shell=False`.
 
+### Marketplace Plugin Bundle
+
+`plugins/aegis-mcp/` is a self-contained, publishable plugin bundle: a `plugin.json` manifest, logo, `mcp_config.json` stdio-wrapper template, and ready-to-use `dev-monitor` / `prod-strict` example policies. See the [plugin README](plugins/aegis-mcp/README.md) for installation and wiring, and the [agent skill](plugins/aegis-mcp/skills/aegis-mcp/SKILL.md) for the install, govern, and verify workflow.
+
 ---
 
 ## Configuration
