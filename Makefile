@@ -1,4 +1,5 @@
-# Aegis-MCP performance targets (see README "Latency Budget & Load Testing").
+# Aegis-MCP universal developer targets (see README "Quick Start") and
+# performance targets (see README "Latency Budget & Load Testing").
 
 ITERATIONS ?= 500
 WARMUP ?= 50
@@ -7,7 +8,41 @@ RATE ?= 500
 DURATION ?= 60s
 BASE_URL ?= http://127.0.0.1:8000
 
-.PHONY: bench bench-gate load
+.PHONY: install dev test check docker bench bench-gate load
+
+## Install the locked dependency set (never pip/poetry)
+install:
+	uv sync --frozen
+
+## Run the gateway locally with auto-reload on http://127.0.0.1:8000
+dev:
+	uv run uvicorn app.main:app --reload --port 8000
+
+## TDD test cycle with coverage gate
+test:
+	uv run pytest -v --cov=app --cov-report=term-missing --cov-fail-under=85
+
+## Full quality gate: lock, format, lint, types, SAST, deps, complexity,
+## coverage, fuzz self-test, detection KPIs and p99 latency regression
+check:
+	uv lock --check
+	uv run black --check .
+	uv run isort --check-only --profile black .
+	uv run ruff check .
+	uv run mypy --strict app tests fuzz scripts
+	uv run bandit -c pyproject.toml -r app/
+	uv run pip-audit
+	uv run xenon --max-absolute B --max-modules A --max-average A app/
+	uv run pytest -v --cov=app --cov-report=term-missing --cov-fail-under=90
+	uv run python -m fuzz.fuzz_firewall --self-test
+	uv run python -m scripts.evaluate_detection --min-recall 0.95 --max-fpr 0.02 \
+		--min-cases 300
+	uv run python -m scripts.benchmark_latency --iterations 300 --max-p99-ms 10.0 \
+		--fail-on-regression
+
+## Build the hardened production container image
+docker:
+	docker build -t aegis-mcp:latest .
 
 ## Reproducible latency benchmark (inspect + ASGI), JSON + Markdown summary
 bench:

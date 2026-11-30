@@ -2,14 +2,16 @@
 
 These tests keep ``docs/THREAT-MODEL.md`` and ``SECURITY.md`` from rotting:
 every module or script they cite must exist, the framework sections the
-control matrix promises must be present, and ``README.md`` must link both
-documents without adding new top-level sections.
+control matrix promises must be present, ``README.md`` must keep the canonical
+emoji-free section layout and link both documents, and the ``Makefile`` must
+expose the universal developer targets.
 """
 
 from __future__ import annotations
 
 import re
 import tomllib
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -18,6 +20,18 @@ ROOT = Path(__file__).resolve().parent.parent
 THREAT_MODEL = ROOT / "docs" / "THREAT-MODEL.md"
 SECURITY = ROOT / "SECURITY.md"
 README = ROOT / "README.md"
+MAKEFILE = ROOT / "Makefile"
+
+CANONICAL_SECTIONS = (
+    "Architecture",
+    "Tech Stack",
+    "Quick Start",
+    "Configuration",
+    "Verification & Security Gates",
+)
+UNIVERSAL_TARGETS = ("install", "dev", "test", "check", "docker")
+HEADING = re.compile(r"^(#{1,6}) (.+)$")
+EMOJI_JOINERS = frozenset({"‍", "️"})
 
 CODE_PATH = re.compile(r"\b((?:app|scripts)/[a-z_]+\.py)\b")
 MARKDOWN_LINK = re.compile(r"\]\(([^)#\s]+)(?:#[^)\s]*)?\)")
@@ -120,9 +134,61 @@ def test_security_policy_contents() -> None:
         assert required in text, required
 
 
-def test_readme_links_docs_without_new_sections() -> None:
+def _markdown_headings(text: str) -> list[tuple[int, str]]:
+    """Return ``(level, title)`` for every ATX heading outside code fences."""
+    headings: list[tuple[int, str]] = []
+    in_fence = False
+    for line in text.splitlines():
+        if line.startswith("```"):
+            in_fence = not in_fence
+            continue
+        match = HEADING.match(line)
+        if match and not in_fence:
+            headings.append((len(match.group(1)), match.group(2).strip()))
+    return headings
+
+
+def _has_emoji(title: str) -> bool:
+    return any(
+        unicodedata.category(char) == "So" or char in EMOJI_JOINERS for char in title
+    )
+
+
+def test_readme_canonical_sections_in_order() -> None:
+    headings = _markdown_headings(_read(README))
+    assert [title for level, title in headings if level == 1] == ["Aegis-MCP"]
+    sections = [title for level, title in headings if level == 2]
+    assert sections == list(CANONICAL_SECTIONS)
+
+
+def test_readme_headings_have_no_emojis() -> None:
+    headings = _markdown_headings(_read(README))
+    decorated = [title for _, title in headings if _has_emoji(title)]
+    assert not decorated, f"README headings contain emojis: {decorated}"
+
+
+def test_emoji_detector_flags_decorated_headings() -> None:
+    assert _has_emoji("✨ Key Capabilities")
+    assert _has_emoji("Gateway ⚙️")
+    assert not _has_emoji("Verification & Security Gates")
+
+
+def test_readme_architecture_and_security_links() -> None:
     text = _read(README)
-    assert "](docs/THREAT-MODEL.md)" in text
-    assert "](SECURITY.md)" in text
-    headings = re.findall(r"^## (.+)$", text, re.M)
-    assert not any("security" in h.lower() or "threat" in h.lower() for h in headings)
+    assert "```mermaid\nflowchart LR" in text
+    for target in ("docs/THREAT-MODEL.md", "SECURITY.md", "BACKLOG.md"):
+        assert f"]({target})" in text, target
+    for target in UNIVERSAL_TARGETS:
+        assert f"make {target}" in text, target
+    assert '"mcpServers"' in text
+
+
+def test_makefile_exposes_universal_targets() -> None:
+    text = _read(MAKEFILE)
+    defined = set(re.findall(r"^([A-Za-z][\w-]*):", text, re.M))
+    phony_line = re.search(r"^\.PHONY:(.*)$", text, re.M)
+    assert phony_line is not None
+    phony = set(phony_line.group(1).split())
+    for target in (*UNIVERSAL_TARGETS, "bench", "bench-gate", "load"):
+        assert target in defined, f"Makefile target {target!r} missing"
+        assert target in phony, f"Makefile target {target!r} not .PHONY"
