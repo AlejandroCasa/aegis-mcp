@@ -16,3 +16,6 @@ mutants/
 .antigravity/cache/
 .vscode/
 .idea/
+
+# Local distribution & marketplace bundles
+dist/
