@@ -18,22 +18,23 @@ import math
 from decimal import Decimal
 from typing import Any
 
-_ESCAPES = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\f": "\\f"}
-_ESCAPES.update({"\n": "\\n", "\r": "\\r", "\t": "\\t"})
-
-
-def _escape_char(char: str) -> str:
-    """Escape one character per RFC 8785 section 3.2.2.2."""
-    if char in _ESCAPES:
-        return _ESCAPES[char]
-    if ord(char) < 0x20:
-        return f"\\u{ord(char):04x}"
-    return char
+_ESCAPE_TABLE: dict[int, str] = {code: f"\\u{code:04x}" for code in range(0x20)}
+_ESCAPE_TABLE.update(
+    {
+        ord('"'): '\\"',
+        ord("\\"): "\\\\",
+        ord("\b"): "\\b",
+        ord("\f"): "\\f",
+        ord("\n"): "\\n",
+        ord("\r"): "\\r",
+        ord("\t"): "\\t",
+    }
+)
 
 
 def _string(value: str) -> str:
-    """Serialize a JSON string with minimal escaping."""
-    return '"' + "".join(_escape_char(char) for char in value) + '"'
+    """Serialize a JSON string with minimal escaping per RFC 8785 §3.2.2.2."""
+    return '"' + value.translate(_ESCAPE_TABLE) + '"'
 
 
 def _shortest_digits(value: float) -> tuple[str, int]:

@@ -261,7 +261,7 @@ def asgi_client() -> Iterator[Any]:
     import app.main as main
     from app.jsonrpc import JsonRpcGateway
 
-    with bench_firewall() as firewall:
+    with quiet_logs(), bench_firewall() as firewall:
         upstream = httpx.Client(transport=httpx.MockTransport(_echo_upstream))
         gateway = JsonRpcGateway(
             firewall=firewall,

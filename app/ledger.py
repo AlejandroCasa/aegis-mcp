@@ -35,6 +35,7 @@ import bisect
 import hashlib
 import json
 import sqlite3
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -355,21 +356,45 @@ class AuditLedger:
         self.signer = signer
         self.checkpoint_interval = checkpoint_interval
         self.read_only = read_only
+        self._lock = threading.RLock()
+        self._conn: sqlite3.Connection | None = None
+
+    def _open_connection(self) -> sqlite3.Connection:
+        """Return the persistent read-write connection, opening it lazily.
+
+        Keeping one connection open avoids SQLite's WAL checkpoint-and-fsync
+        on every close (which otherwise turns each ``append`` into a full disk
+        sync and causes multi-millisecond p99 spikes on shared runners).
+        """
+        if self._conn is None:
+            conn = sqlite3.connect(
+                self.db_path, isolation_level=None, check_same_thread=False
+            )
+            if self.wal:
+                conn.execute("PRAGMA synchronous=NORMAL")
+            self._conn = conn
+        return self._conn
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        """Yield an autocommit connection that is always closed."""
+        """Yield an autocommit connection (persistent for read-write ledgers)."""
         if self.read_only:
             uri = Path(self.db_path).resolve().as_uri() + "?mode=ro"
             conn = sqlite3.connect(uri, isolation_level=None, uri=True)
-        else:
-            conn = sqlite3.connect(self.db_path, isolation_level=None)
-            if self.wal:
-                conn.execute("PRAGMA synchronous=NORMAL")
-        try:
-            yield conn
-        finally:
-            conn.close()
+            try:
+                yield conn
+            finally:
+                conn.close()
+            return
+        with self._lock:
+            yield self._open_connection()
+
+    def close(self) -> None:
+        """Close the persistent SQLite connection (checkpoints WAL cleanly)."""
+        with self._lock:
+            if self._conn is not None:
+                self._conn.close()
+                self._conn = None
 
     def init(self) -> None:
         """Create the table, enable WAL, and run additive migrations."""

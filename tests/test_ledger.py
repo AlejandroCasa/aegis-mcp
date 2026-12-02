@@ -3,6 +3,7 @@
 import hashlib
 import json
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -280,3 +281,36 @@ def test_firewall_binds_sanitized_argument_digest(tmp_path: Path) -> None:
     assert entry.args_digest != digest_arguments({"token": secret})
     assert entry.session_id == "sess-9"
     assert firewall.verify_chain().valid
+    firewall.close()
+
+
+def test_ledger_close_is_idempotent_and_reconnects_lazily(tmp_path: Path) -> None:
+    """Closing checkpoints/releases the connection; later calls reconnect cleanly."""
+    instance = AuditLedger(str(tmp_path / "lifecycle.db"))
+    instance.init()
+    _, first = instance.append(_record())
+    instance.close()
+    instance.close()  # idempotent
+    prev, _ = instance.append(_record())
+    assert prev == first
+    assert instance.verify().valid
+    instance.close()
+
+
+def test_ledger_persistent_connection_is_thread_safe(tmp_path: Path) -> None:
+    """Concurrent threads sharing one AuditLedger produce a valid unbroken chain."""
+    instance = AuditLedger(str(tmp_path / "concurrent.db"))
+    instance.init()
+    try:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = [
+                pool.submit(instance.append, _record(agent_id=f"agent-{i}"))
+                for i in range(24)
+            ]
+            for future in futures:
+                future.result()
+        report = instance.verify()
+        assert report.valid
+        assert report.total_entries == 24
+    finally:
+        instance.close()

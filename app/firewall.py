@@ -649,8 +649,9 @@ class MCPFirewall:
         return result
 
     def close(self) -> None:
-        """Graceful shutdown: drain and stop the webhook worker pool."""
+        """Graceful shutdown: drain webhooks and close the audit ledger."""
         self.webhooks.close()
+        self.ledger.close()
 
     def reset(self) -> None:
         """Clear ledger, taint, rate limits, HITL and webhook state (isolation)."""
