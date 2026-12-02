@@ -77,6 +77,10 @@ Every request from an MCP host passes through the gateway pipeline in order: ide
 
 ## Quick Start
 
+### Install as an Agent Skill (Claude Code, Cursor, Windsurf, Copilot)
+
+Install the free, official **Aegis-MCP** skill from [Agensi.io](https://www.agensi.io/skills/aegis-mcp) to let your coding agent wire `app.stdio_wrap`, generate RBAC/ABAC/taint YAML policies (`dev-monitor.yaml` / `prod-strict.yaml`), run tool-poisoning scans, and verify the audit ledger automatically.
+
 ```bash
 make install   # uv sync --frozen
 make dev       # uv run uvicorn app.main:app --reload --port 8000
