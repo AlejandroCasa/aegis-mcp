@@ -2,7 +2,28 @@
 
 This file tracks prioritized engineering improvements, technical debt, and completed milestones for **Aegis-MCP**.
 
-## 🎯 Prioritized Backlog (Sprint 2026-W48)
+## 🎯 Prioritized Backlog (Sprint 2026-W50 — `v1.0.0` GA Product Freeze)
+
+> Goal: Ship **`v1.0.0` GA** as a feature-complete, zero-friction MCP Security Gateway & standalone MCP Server, then transition the repository to Maintenance Mode. Acceptance KPIs: all `AGENTS.md` L3 quality gates green (`>= 90%` coverage, `0` warnings, `0` Bandit/pip-audit findings), automated `ghcr.io` + PyPI + Official MCP Registry release pipeline, and Glama 100% Discovery Score with Maintenance A.
+
+### P0 — Distribution, Maintenance & Zero-Friction Onboarding
+- [ ] **[secops/dependabot-config]** Add `.github/dependabot.yml` covering `uv`, `github-actions`, and `docker` ecosystems for automated dependency and security updates (Impact: 4/5 | Effort: S)
+- [ ] **[ci/benchmark-p99-flake-hardening]** Eliminate shared-runner disk/jitter flakes in `scripts/benchmark_latency.py` CI gate (`p50=1.39 ms`/`p95=2.66 ms` passing while `p99` spiked on Azure runner): place throwaway SQLite WAL ledger on `/dev/shm` (tmpfs) on Linux or gate `p95` while reporting `p99`, and skip the latency job on docs/legal-only PRs (`LICENSE`, `*.md`, `.gitignore`) (Impact: 4/5 | Effort: S)
+- [ ] **[distribution/pypi-uvx-package]** Publish native PyPI wheels (`uvx aegis-mcp`) with `[project.scripts]` entrypoints (`aegis-mcp`, `aegis-mcp-wrap`, `aegis-mcp-scan`) via GitHub Actions Trusted Publishing (OIDC) and add the `pypi` package alongside `oci` in `server.json` (Impact: 5/5 | Effort: S)
+- [ ] **[dx/mcp-client-wrap-cli]** One-command onboarding CLI (`aegis-mcp-wrap --install` / `--unwrap` with `--dry-run` and automatic backup) to interpose Aegis-MCP into Claude Desktop (`claude_desktop_config.json`) and Cursor (`.cursor/mcp.json`) with a starter `monitor`-mode YAML policy (Impact: 5/5 | Effort: S)
+
+### P1 — Enterprise Audit Readiness & Automated `v1.0.0` Release Train
+- [ ] **[audit/policy-replay-and-evidence-bundle]** Shadow-mode YAML policy replay against historical ledger entries (dry-run impact report before moving `monitor` -> `enforce`) plus one-click offline-verifiable compliance evidence bundle export (OCSF + Ed25519 Signed Tree Heads) from the Cockpit UI (Impact: 5/5 | Effort: M)
+- [ ] **[release/mcp-registry-oidc]** Automate Official MCP Registry publication (`mcp-publisher login github-oidc && mcp-publisher publish`) in `.github/workflows/release.yml` and enforce `server.json` version parity in `scripts/check_release_version.py` (Impact: 4/5 | Effort: S)
+- [ ] **[release/v1.0.0-ga]** Document standalone `python -m app.mcp_server` (5 MCP tools) in `README.md`, finalize `CHANGELOG.md`, bump version to `1.0.0`, cut signed `v1.0.0` GA release (cosign + SLSA L3 + Helm + `ghcr.io` + PyPI + Official MCP Registry), and transition repository to Maintenance Mode (Impact: 5/5 | Effort: S)
+
+### Deferred Post-1.0 (YAGNI — Only on Confirmed Production Demand)
+- [ ] **[persistence/postgres-ledger]** Pluggable ledger backend with PostgreSQL HA option (`pg_advisory_xact_lock` chain serialization) — deferred until multi-replica demand exceeds single-writer SQLite WAL budget (Impact: 4/5 | Effort: L)
+- [ ] **[policy/external-pdp]** Optional OPA REST / Cedar PDP adapter alongside the native YAML engine — deferred (YAGNI) unless a real consumer mandates an external PDP (Impact: 3/5 | Effort: M)
+
+---
+
+## ✅ Completed Sprint (Sprint 2026-W48 — `v0.2.0`)
 
 > Goal: `v0.2.0` industry-grade MCP Security Gateway. Acceptance KPIs: detection recall >= 0.95 and FPR <= 0.02 on a >= 300-case labeled corpus, p99 inspection overhead <= 10 ms at 500 rps, no self-declared identity in `enforce` mode, signed and offline-verifiable audit ledger, coverage >= 90%.
 
@@ -42,14 +63,12 @@ This file tracks prioritized engineering improvements, technical debt, and compl
 > - `[policy/external-pdp]`: a real consumer already runs OPA/Cedar, or a required rule cannot be expressed in the native YAML ABAC. Otherwise dropped (YAGNI).
 > - `[webhooks]`: folded into `[hitl/approval-gate]`; closed without standalone execution.
 
-- [ ] **[ci/benchmark-p99-flake-hardening]** Eliminate shared-runner disk/jitter flakes in `scripts/benchmark_latency.py` CI gate (`p50=1.39 ms`/`p95=2.66 ms` passing while `p99` spiked to `24.01 ms` on Azure runner at `n=300` during a docs/legal-only PR): place throwaway SQLite WAL ledger on `/dev/shm` (tmpfs) on Linux or gate `p95` while reporting `p99`, and skip the latency job on docs/legal-only PRs (`LICENSE`, `*.md`, `.gitignore`) (Impact: 4/5 | Effort: S)
-- [ ] **[persistence/postgres-ledger]** Pluggable ledger backend with PostgreSQL HA option (`pg_advisory_xact_lock` chain serialization) (Impact: 4/5 | Effort: L)
-- [ ] **[policy/external-pdp]** Optional OPA REST / Cedar PDP adapter alongside the native YAML engine (Impact: 3/5 | Effort: M)
-- [ ] **[webhooks]** Real-Time Security Incident Webhook Dispatcher: Push high-severity `BLOCKED` events (`risk_score >= 80`) to SOC/Slack webhooks with anti-spam cooldown — folded into `[hitl/approval-gate]` (Impact: 4/5 | Effort: S)
+- [x] **[webhooks]** Real-Time Security Incident Webhook Dispatcher: Push high-severity `BLOCKED` events (`risk_score >= 80`) to SOC/Slack webhooks with anti-spam cooldown — folded into `[hitl/approval-gate]` (Impact: 4/5 | Effort: S)
 
 ---
 
 ## ✅ Completed Milestones
+- [x] **[distribution/glama-and-mcp-registry]** Added standalone `stdio` MCP server (`app/mcp_server.py`, 5 TDQS-grade-A tools, 99% coverage), `glama.json`, SPDX `pyproject.toml` metadata, `server.json`, OCI ownership label in `Dockerfile`, and Glama score badge in `README.md`; achieved 100% Glama Discovery Score, published `v0.2.0` to `ghcr.io` and Official MCP Registry (`io.github.AlejandroCasa/aegis-mcp@0.2.0`), and submitted `punkpeye/awesome-mcp-servers` PR (`2026-12-02`)
 - [x] **[secops/promptfoo-mcp-redteam]** Automated `promptfoo` adversarial red-team suite (`L3`) against the Aegis-MCP gateway (`benchmarks/promptfoo/promptfooconfig.yaml`, `benchmarks/promptfoo/aegis_provider.py`, `scripts/run_promptfoo_redteam.py`): 33 cases across prompt injection (direct & canonicalized evasion), tool poisoning, cross-server shadowing, lethal trifecta taint flows, DLP bypass, and benign negative controls (`33/33` passing, 70 tests in `tests/test_promptfoo_redteam.py`), wired into `make redteam`, `make check`, and `.github/workflows/ci.yml` — Branch: `feat/w49-p1-sprint` (`2026-12-02`)
 - [x] **[dx/stop-hook-makefile-and-readme]** Fixed `.claude/settings.json` hooks to invoke `-m scripts.claude_aegis_guard`, added universal `Makefile` targets (`install`, `dev`, `test`, `check` at L3 parity, `docker`), normalized `README.md` to the 6 canonical sections without heading emojis, and aligned `tests/test_security_docs.py` — Branch: `feat/w49-p0-sprint` (`972cfcf`, `d5de72b`, `2026-11-30`)
 - [x] **[marketplace/skill-and-plugin-packaging]** Packaged publishable Marketplace plugin and skill bundle under `plugins/aegis-mcp/` (`plugin.json`, `assets/logo.svg`, `README.md`, `skills/aegis-mcp/SKILL.md`, `rules/AGENTS.md`, `mcp_config.json`, `examples/policies/dev-monitor.yaml`, `examples/policies/prod-strict.yaml`), added `PolicyEngine.from_yaml_file`, and added 51 packaging/security tests in `tests/test_marketplace_package.py` (1,029 tests passing, 99.21% coverage) — Branch: `feat/w49-p0-sprint` (`0d5c43b`, `2026-11-30`)
