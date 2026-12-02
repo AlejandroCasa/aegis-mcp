@@ -297,7 +297,7 @@ Risk ratings are *residual* (after the listed mitigations), on a Likelihood × I
 | GOVERN 6.1 | Policies address third-party AI risks | C-PIN, C-POISON, signed releases, `pip-audit` | ● |
 | MAP 4.1 | Risks of third-party components are mapped | §4.2 upstream analysis, `scripts/scan_mcp_server.py` | ● |
 | MEASURE 2.4 | Functionality and behavior are monitored in production | OTLP spans, SLO histogram, `aegis_mcp_*` metrics, OCSF export | ● |
-| MEASURE 2.7 | Security and resilience are evaluated | Detection benchmark (recall / FPR gate), fuzzing (`fuzz/`), SAST, latency p99 gate | ● |
+| MEASURE 2.7 | Security and resilience are evaluated | Detection benchmark (recall / FPR gate), promptfoo adversarial red-team gate (`scripts/run_promptfoo_redteam.py`, `benchmarks/promptfoo/`), fuzzing (`fuzz/`), SAST, latency p99 gate | ● |
 | MEASURE 2.8 | Transparency and accountability risks are examined | C-LEDGER / C-MERKLE tamper evidence and approver attribution | ● |
 | MEASURE 2.10 | Privacy risk is examined | C-DLP, HMAC pseudonymization, digest-only ledger | ● |
 | MANAGE 2.4 | Mechanisms exist to supersede, disengage or deactivate AI systems | Fail-closed `prod` policy, deny rules, HITL `require_approval`, hot policy reload | ● |
@@ -331,7 +331,7 @@ Aegis-MCP is deployer-side tooling. It provides **technical evidence** for the o
 | A.2.2 | AI policy | Declarative, versioned YAML policy (`policy_version`) | ◐ |
 | A.3.2 | AI roles and responsibilities | Separate agent and approver credentials / OAuth scopes; this document's ownership model | ◐ |
 | A.5.2 / A.5.4 | AI system impact assessment (individuals, society) | This STRIDE model and residual risk register (§5) as technical input | ◐ |
-| A.6.2.4 | AI system verification and validation | Detection benchmark CI gate, fuzzing, ≥ 85 % coverage, mutation hardening | ● |
+| A.6.2.4 | AI system verification and validation | Detection benchmark CI gate, promptfoo red-team CI gate (`make redteam`), fuzzing, ≥ 85 % coverage, mutation hardening | ● |
 | A.6.2.6 | AI system operation and monitoring | OTLP, Prometheus SLOs, Grafana dashboard, `PrometheusRule` alerts | ● |
 | A.6.2.8 | AI system recording of event logs | C-LEDGER + C-MERKLE + C-OCSF (tagged in every OCSF event) | ● |
 | A.7.4 / A.7.5 | Data quality / data provenance | DLP categories and `args_digest` per decision; reply provenance through taint roles | ◐ |

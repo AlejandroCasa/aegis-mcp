@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: ["main"]
 
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
   quality-gates:
     name: 4-Phase Zero-Tolerance Quality & Security Gates (>=85% Cov)
@@ -15,6 +19,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install uv and Python 3.12
         uses: astral-sh/setup-uv@v4
@@ -51,6 +56,17 @@ jobs:
       - name: Phase 1.6 — Latency Budget Gate (MCPFirewall.inspect p99 <= 10 ms)
         id: latency-gate
         run: uv run --no-sync python -m scripts.benchmark_latency --iterations 300 --max-p99-ms 10.0 --fail-on-regression
+
+      - name: Install Node.js 22 (promptfoo runtime)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # Offline adversarial red-team (L3): promptfoo drives the real gateway
+      # through a custom Python provider (in-process TestClient, temporary
+      # SQLite WAL ledger, prod + enforce) -- no LLM API keys, no telemetry.
+      - name: Phase 1.7 — promptfoo Adversarial Red-Team Gate (L3)
+        run: uv run --no-sync python -m scripts.run_promptfoo_redteam --fail-on-failure
 
       # =========================================================================
       # PHASE 2: SAST, SCA & Complexity Governance

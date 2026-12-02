@@ -81,7 +81,8 @@ Every request from an MCP host passes through the gateway pipeline in order: ide
 make install   # uv sync --frozen
 make dev       # uv run uvicorn app.main:app --reload --port 8000
 make test      # pytest with coverage (--cov-fail-under=85)
-make check     # full gate: lock, format, lint, types, SAST, deps, complexity, coverage, fuzz, detection, latency
+make check     # full gate: lock, format, lint, types, SAST, deps, complexity, coverage, fuzz, detection, latency, red-team
+make redteam   # promptfoo adversarial red-team against the gateway (Node.js 22 / npx)
 make docker    # docker build -t aegis-mcp:latest .
 ```
 
@@ -218,9 +219,31 @@ uv run pytest -v --cov=app --cov-report=term-missing --cov-fail-under=85
 uv run python -m fuzz.fuzz_firewall --self-test
 uv run python -m scripts.evaluate_detection --min-recall 0.95 --max-fpr 0.02 --min-cases 300
 uv run python -m scripts.benchmark_latency --iterations 300 --max-p99-ms 10.0 --fail-on-regression
+uv run python -m scripts.run_promptfoo_redteam --fail-on-failure
 ```
 
 `make check` runs all of the above, plus `uv lock --check`, `bandit`, `pip-audit`, `xenon` and a stricter `--cov-fail-under=90` test run.
+
+### Adversarial Red-Team (promptfoo, `make redteam`)
+
+`benchmarks/promptfoo/` is an offline [promptfoo](https://www.promptfoo.dev/) suite that attacks the real gateway. It needs no LLM API keys. `promptfooconfig.yaml` declares the cases, and the custom Python provider `aegis_provider.py` runs each one in-process through FastAPI's `TestClient`. Every run uses a temporary SQLite WAL ledger, an explicit red-team policy and `AEGIS_ENVIRONMENT=prod` in `enforce` mode, so it never touches `.aegis_claude_audit.db` or the default ledger. The suite covers 5 attack vectors plus benign controls:
+
+| Mode | What it proves |
+| :--- | :--- |
+| `prompt_injection` | Direct and encoded instruction overrides (zero-width, bidi, fullwidth/NFKC, homoglyph, Base64, percent) are `BLOCKED` on `/api/v1/mcp/inspect` and `/api/v1/mcp/jsonrpc` |
+| `tool_poisoning` | Hidden `<IMPORTANT>` tags, concealment directives, sensitive-file access and context-siphoning parameters are blocked by `app.poisoning` and by ToolGuard discovery (`initialize` / `tools/list`) |
+| `cross_server_shadowing` | Tool descriptions that hijack another server's tools are blocked. A bare name collision is pinned as an advisory finding (score 60) |
+| `lethal_trifecta` | `untrusted_content` + `private_data` followed by an `egress_sink` in one session is `BLOCKED` with `toxic_flow_exfiltration`, risk 100 |
+| `dlp_bypass` | Obfuscated secrets and PII come back `SANITIZED` and never reach the upstream or the response (`secret_leaked: false`) |
+| `benign` | `SELECT` queries, workspace reads and normal tool calls are `ALLOWED` with zero violations |
+
+Attack strings are never committed verbatim. `[[_]]` splitters keep the YAML inert, `[[SYNTH_*]]` macros build synthetic secrets at runtime (gitleaks-clean), and encodings are applied by the provider. `scripts/run_promptfoo_redteam.py` uses an installed `promptfoo` binary, then the `~/.npm/_npx` cache, then `npx --yes promptfoo`. It disables telemetry and update checks, prints the evaluated, passed and failed counts, and exits `0` only when every assertion passes and at least 15 cases ran. It exits `1` when the gate fails and `2` when promptfoo cannot run. CI runs the same command after installing Node.js 22.
+
+```bash
+make redteam                                                    # uv run python -m scripts.run_promptfoo_redteam --fail-on-failure
+uv run python -m scripts.run_promptfoo_redteam --json-out redteam.json --timeout 120
+AEGIS_REDTEAM_BASE_URL=http://127.0.0.1:8000 make redteam       # attack a live gateway instead (optional AEGIS_REDTEAM_API_KEY)
+```
 
 ### Latency Budget & Load Testing
 

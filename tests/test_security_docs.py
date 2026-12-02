@@ -189,6 +189,6 @@ def test_makefile_exposes_universal_targets() -> None:
     phony_line = re.search(r"^\.PHONY:(.*)$", text, re.M)
     assert phony_line is not None
     phony = set(phony_line.group(1).split())
-    for target in (*UNIVERSAL_TARGETS, "bench", "bench-gate", "load"):
+    for target in (*UNIVERSAL_TARGETS, "bench", "bench-gate", "load", "redteam"):
         assert target in defined, f"Makefile target {target!r} missing"
         assert target in phony, f"Makefile target {target!r} not .PHONY"
