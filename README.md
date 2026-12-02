@@ -1,5 +1,7 @@
 # Aegis-MCP
 
+[![Aegis-MCP MCP server](https://glama.ai/mcp/servers/AlejandroCasa/aegis-mcp/badges/score.svg)](https://glama.ai/mcp/servers/AlejandroCasa/aegis-mcp)
+
 A lightweight, cloud-native **Zero-Trust Firewall, DLP Redactor & Cryptographic Audit Proxy** for **Model Context Protocol (MCP)** servers, built with **Python 3.12**, **FastAPI**, **Pydantic v2**, **SQLite**, and **uv**.
 
 Aegis-MCP sits between AI Agents (Claude Desktop, Cursor, autonomous orchestrators) and downstream MCP servers, inspecting every `tools/call` invocation in real time to block **Indirect Prompt Injection**, **Destructive SQL/Shell Execution**, and **Path Traversal**, while automatically scrubbing **PII & Secrets** and recording every decision in a **tamper-evident SHA-256 hash-chained SQLite ledger**.

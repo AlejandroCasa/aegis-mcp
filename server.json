@@ -1,0 +1,57 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.AlejandroCasa/aegis-mcp",
+  "title": "Aegis-MCP",
+  "description": "Zero-Trust MCP firewall, standalone security MCP server, real-time DLP redactor, tool-poisoning scanner, and SHA-256/Ed25519 audit ledger.",
+  "version": "0.2.0",
+  "repository": {
+    "url": "https://github.com/AlejandroCasa/aegis-mcp",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/alejandrocasa/aegis-mcp:0.2.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "python"
+        },
+        {
+          "type": "positional",
+          "value": "-m"
+        },
+        {
+          "type": "positional",
+          "value": "app.mcp_server"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "AEGIS_ENVIRONMENT",
+          "description": "Deployment environment (dev, staging, prod). In prod, startup fails closed without a policy file.",
+          "default": "dev",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "AEGIS_POLICY_MODE",
+          "description": "Enforcement mode: enforce blocks violations, monitor audits would_block without blocking.",
+          "default": "enforce",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "AEGIS_ENABLE_DLP_REDACTION",
+          "description": "Enable deterministic PII and secret redaction.",
+          "default": "true",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

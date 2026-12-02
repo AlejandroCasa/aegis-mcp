@@ -25,6 +25,8 @@ COPY app ./app
 # ==============================================================================
 FROM python:3.12-slim AS runtime
 
+LABEL io.modelcontextprotocol.server.name="io.github.AlejandroCasa/aegis-mcp"
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:$PATH"
