@@ -1,4 +1,4 @@
-# Aegis-MCP 🛡️🔐
+# Aegis-MCP
 
 A lightweight, cloud-native **Zero-Trust Firewall, DLP Redactor & Cryptographic Audit Proxy** for **Model Context Protocol (MCP)** servers, built with **Python 3.12**, **FastAPI**, **Pydantic v2**, **SQLite**, and **uv**.
 
@@ -6,7 +6,29 @@ Aegis-MCP sits between AI Agents (Claude Desktop, Cursor, autonomous orchestrato
 
 ---
 
-## ✨ Key Capabilities
+## Architecture
+
+```mermaid
+flowchart LR
+    host["MCP Host<br/>(Claude Desktop, Cursor, agents)"]
+    subgraph gateway["Aegis-MCP Gateway"]
+        direction LR
+        auth["Auth / RBAC / ABAC"]
+        canon["Canonicalize"]
+        threat["Threat Rules & Taint"]
+        dlp["DLP"]
+        ledger["SHA-256 Ledger & Merkle"]
+        auth --> canon --> threat --> dlp --> ledger
+    end
+    upstream["Upstream MCP Servers"]
+    host -->|"tools/call, resources/read, prompts/get"| auth
+    ledger -->|"ALLOWED / SANITIZED"| upstream
+    upstream -->|"toolguard-screened, DLP-redacted replies"| host
+```
+
+Every request from an MCP host passes through the gateway pipeline in order: identity and policy checks ([`app/auth.py`](app/auth.py), [`app/policy.py`](app/policy.py), [`app/constraints.py`](app/constraints.py)), anti-evasion canonicalization ([`app/normalize.py`](app/normalize.py)), threat rules and toxic-flow taint tracking ([`app/firewall.py`](app/firewall.py), [`app/taint.py`](app/taint.py)), DLP redaction ([`app/redactor.py`](app/redactor.py)), and the hash-chained audit ledger with Merkle checkpoints ([`app/ledger.py`](app/ledger.py), [`app/merkle.py`](app/merkle.py)). Only allowed or sanitized calls reach the upstream MCP server.
+
+### Key Capabilities
 
 - **Zero-Trust MCP Tool-Call Inspection (`POST /api/v1/mcp/inspect`)**:
   - Evaluates MCP tool invocations (`agent_id`, `server_name`, `tool_name`, `arguments`, `environment`) against deterministic security policies in `< 2 ms`.
@@ -36,7 +58,99 @@ Aegis-MCP sits between AI Agents (Claude Desktop, Cursor, autonomous orchestrato
 
 ---
 
-## ⚙️ Gateway Configuration (`AEGIS_*`)
+## Tech Stack
+
+| Layer | Technology |
+| :--- | :--- |
+| Language & runtime | Python 3.12, managed with `uv` (`uv.lock`, `uv_build`) |
+| Web framework | FastAPI on Uvicorn (ASGI) |
+| Data validation & settings | Pydantic v2, `pydantic-settings` |
+| Upstream transports | `httpx` (JSON-RPC 2.0, MCP Streamable HTTP / SSE) and the `stdio` wrapper ([`app/stdio_wrap.py`](app/stdio_wrap.py)) |
+| Identity & cryptography | PyJWT, `cryptography` (Ed25519 checkpoints), SHA-256, RFC 8785 (JCS) canonical JSON |
+| Policy | YAML RBAC/ABAC documents (`pyyaml`) and OPA/Rego admission policies ([`policy/`](policy/)) |
+| Audit storage | SQLite (`sqlite3` stdlib, WAL mode) |
+| Observability | Prometheus text exposition, OpenTelemetry OTLP/HTTP, structured JSON logs |
+| Quality tooling | pytest, pytest-cov, mypy (strict), ruff, black, isort, bandit, pip-audit, radon, xenon, atheris, mutmut, k6 |
+| Delivery | Multi-stage [`Dockerfile`](Dockerfile), Kubernetes manifests ([`k8s/`](k8s/)), Grafana and Prometheus assets ([`deploy/`](deploy/)) |
+
+---
+
+## Quick Start
+
+```bash
+make install   # uv sync --frozen
+make dev       # uv run uvicorn app.main:app --reload --port 8000
+make test      # pytest with coverage (--cov-fail-under=85)
+make check     # full gate: lock, format, lint, types, SAST, deps, complexity, coverage, fuzz, detection, latency, red-team
+make redteam   # promptfoo adversarial red-team against the gateway (Node.js 22 / npx)
+make docker    # docker build -t aegis-mcp:latest .
+```
+
+### Local Run & Simulation
+
+```bash
+# Option A: Run locally with uv
+uv run uvicorn app.main:app --reload --port 8000
+
+# Option B: Run MCP security & DLP traffic simulation
+uv run python -m scripts.simulate_mcp_traffic --dry-run
+
+# Option C: Build and run hardened production container
+docker build -t aegis-mcp:latest .
+docker run --rm -p 8000:8000 aegis-mcp:latest
+```
+
+### Firewalling local `stdio` MCP servers (Claude Desktop / Cursor / Windsurf)
+
+`app.stdio_wrap` sits between a local MCP host and any `stdio` MCP server subprocess:
+
+```bash
+uv run python -m app.stdio_wrap [--server-name NAME] [--agent-id AGENT] \
+  [--environment dev|staging|prod] [--policy PATH] [--db-path PATH] -- <command> [args...]
+```
+
+Replace the server's `command`/`args` in your host's `mcpServers` config with the wrapper (use absolute paths; `--directory` points `uv` at this checkout):
+
+```json
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "uv",
+      "args": [
+        "run", "--directory", "/opt/aegis-mcp", "python", "-m", "app.stdio_wrap",
+        "--server-name", "filesystem-mcp", "--agent-id", "cursor",
+        "--policy", "/opt/aegis-mcp/policy/local.yaml",
+        "--", "npx", "-y", "@modelcontextprotocol/server-filesystem", "/srv/workspace"
+      ]
+    },
+    "postgres": {
+      "command": "uv",
+      "args": [
+        "run", "--directory", "/opt/aegis-mcp", "python", "-m", "app.stdio_wrap",
+        "--server-name", "postgres-mcp", "--environment", "prod",
+        "--policy", "/opt/aegis-mcp/policy/local.yaml",
+        "--", "npx", "-y", "@modelcontextprotocol/server-postgres", "postgresql://localhost/app"
+      ]
+    }
+  }
+}
+```
+
+- **Framing**: UTF-8 newline-delimited JSON-RPC 2.0 on `stdin`/`stdout` (lines capped at `1 MiB` from the host and `5 MiB` from the server); the server's `stderr` and wrapper diagnostics go to `stderr` only.
+- **Inbound**: `tools/call`, `resources/read` and `prompts/get` run the full `MCPFirewall.inspect` pipeline (threat rules, RBAC, `tool_constraints`, toolguard drift/poisoning, toxic-flow taint, DLP, ledger). Blocked calls are **never forwarded** and are answered with `-32003` (`violations`, `audit_hash`). Discovery requests, `notifications/*` and client responses are DLP-redacted; other methods get `-32601`, client batches `-32600`.
+- **Outbound**: replies are matched to their pending request and toolguard-screened (`initialize` pinning, `*/list` TOFU pinning, drift hiding, poisoning hiding, RBAC least-privilege `tools/list`), DLP-redacted (a redaction promotes the session to `private_data` taint), and reserved codes `-32003`/`-32004` are rewritten to `-32000`. Server-initiated messages are DLP-redacted; unsolicited responses are dropped.
+- **Session**: one `stdio-<32 hex>` session id per wrapper lifetime binds taint tracking and ledger v2 entries across every call.
+- **Secret hygiene**: every `AEGIS_*` variable (e.g. `AEGIS_API_KEY`, `AEGIS_DLP_HMAC_KEY`) is stripped from the server's environment; the server is spawned with `shell=False`.
+
+### Marketplace Plugin Bundle
+
+`plugins/aegis-mcp/` is a self-contained, publishable plugin bundle: a `plugin.json` manifest, logo, `mcp_config.json` stdio-wrapper template, and ready-to-use `dev-monitor` / `prod-strict` example policies. See the [plugin README](plugins/aegis-mcp/README.md) for installation and wiring, and the [agent skill](plugins/aegis-mcp/skills/aegis-mcp/SKILL.md) for the install, govern, and verify workflow.
+
+---
+
+## Configuration
+
+### Gateway Environment Variables (`AEGIS_*`)
 
 | Variable | Default | Effect |
 | :--- | :--- | :--- |
@@ -94,65 +208,9 @@ Violations (`argument_path_not_allowed`, `argument_sql_not_read_only`, `argument
 
 ---
 
-## 🚀 Quick Start & Local Simulation
+## Verification & Security Gates
 
-```bash
-# Option A: Run locally with uv
-uv run uvicorn app.main:app --reload --port 8000
-
-# Option B: Run MCP security & DLP traffic simulation
-uv run python -m scripts.simulate_mcp_traffic --dry-run
-
-# Option C: Build and run hardened production container
-docker build -t aegis-mcp:latest .
-docker run --rm -p 8000:8000 aegis-mcp:latest
-```
-
-### Firewalling local `stdio` MCP servers (Claude Desktop / Cursor / Windsurf)
-
-`app.stdio_wrap` sits between a local MCP host and any `stdio` MCP server subprocess:
-
-```bash
-uv run python -m app.stdio_wrap [--server-name NAME] [--agent-id AGENT] \
-  [--environment dev|staging|prod] [--policy PATH] [--db-path PATH] -- <command> [args...]
-```
-
-Replace the server's `command`/`args` in your host's `mcpServers` config with the wrapper (use absolute paths; `--directory` points `uv` at this checkout):
-
-```json
-{
-  "mcpServers": {
-    "filesystem": {
-      "command": "uv",
-      "args": [
-        "run", "--directory", "/opt/aegis-mcp", "python", "-m", "app.stdio_wrap",
-        "--server-name", "filesystem-mcp", "--agent-id", "cursor",
-        "--policy", "/opt/aegis-mcp/policy/local.yaml",
-        "--", "npx", "-y", "@modelcontextprotocol/server-filesystem", "/srv/workspace"
-      ]
-    },
-    "postgres": {
-      "command": "uv",
-      "args": [
-        "run", "--directory", "/opt/aegis-mcp", "python", "-m", "app.stdio_wrap",
-        "--server-name", "postgres-mcp", "--environment", "prod",
-        "--policy", "/opt/aegis-mcp/policy/local.yaml",
-        "--", "npx", "-y", "@modelcontextprotocol/server-postgres", "postgresql://localhost/app"
-      ]
-    }
-  }
-}
-```
-
-- **Framing**: UTF-8 newline-delimited JSON-RPC 2.0 on `stdin`/`stdout` (lines capped at `1 MiB` from the host and `5 MiB` from the server); the server's `stderr` and wrapper diagnostics go to `stderr` only.
-- **Inbound**: `tools/call`, `resources/read` and `prompts/get` run the full `MCPFirewall.inspect` pipeline (threat rules, RBAC, `tool_constraints`, toolguard drift/poisoning, toxic-flow taint, DLP, ledger). Blocked calls are **never forwarded** and are answered with `-32003` (`violations`, `audit_hash`). Discovery requests, `notifications/*` and client responses are DLP-redacted; other methods get `-32601`, client batches `-32600`.
-- **Outbound**: replies are matched to their pending request and toolguard-screened (`initialize` pinning, `*/list` TOFU pinning, drift hiding, poisoning hiding, RBAC least-privilege `tools/list`), DLP-redacted (a redaction promotes the session to `private_data` taint), and reserved codes `-32003`/`-32004` are rewritten to `-32000`. Server-initiated messages are DLP-redacted; unsolicited responses are dropped.
-- **Session**: one `stdio-<32 hex>` session id per wrapper lifetime binds taint tracking and ledger v2 entries across every call.
-- **Secret hygiene**: every `AEGIS_*` variable (e.g. `AEGIS_API_KEY`, `AEGIS_DLP_HMAC_KEY`) is stripped from the server's environment; the server is spawned with `shell=False`.
-
----
-
-## 🧪 Quality Gates
+### Quality Gates
 
 ```bash
 uv run black --check . && uv run isort --check-only --profile black . && uv run ruff check .
@@ -161,15 +219,37 @@ uv run pytest -v --cov=app --cov-report=term-missing --cov-fail-under=85
 uv run python -m fuzz.fuzz_firewall --self-test
 uv run python -m scripts.evaluate_detection --min-recall 0.95 --max-fpr 0.02 --min-cases 300
 uv run python -m scripts.benchmark_latency --iterations 300 --max-p99-ms 10.0 --fail-on-regression
+uv run python -m scripts.run_promptfoo_redteam --fail-on-failure
 ```
 
----
+`make check` runs all of the above, plus `uv lock --check`, `bandit`, `pip-audit`, `xenon` and a stricter `--cov-fail-under=90` test run.
 
-## Latency Budget & Load Testing
+### Adversarial Red-Team (promptfoo, `make redteam`)
+
+`benchmarks/promptfoo/` is an offline [promptfoo](https://www.promptfoo.dev/) suite that attacks the real gateway. It needs no LLM API keys. `promptfooconfig.yaml` declares the cases, and the custom Python provider `aegis_provider.py` runs each one in-process through FastAPI's `TestClient`. Every run uses a temporary SQLite WAL ledger, an explicit red-team policy and `AEGIS_ENVIRONMENT=prod` in `enforce` mode, so it never touches `.aegis_claude_audit.db` or the default ledger. The suite covers 5 attack vectors plus benign controls:
+
+| Mode | What it proves |
+| :--- | :--- |
+| `prompt_injection` | Direct and encoded instruction overrides (zero-width, bidi, fullwidth/NFKC, homoglyph, Base64, percent) are `BLOCKED` on `/api/v1/mcp/inspect` and `/api/v1/mcp/jsonrpc` |
+| `tool_poisoning` | Hidden `<IMPORTANT>` tags, concealment directives, sensitive-file access and context-siphoning parameters are blocked by `app.poisoning` and by ToolGuard discovery (`initialize` / `tools/list`) |
+| `cross_server_shadowing` | Tool descriptions that hijack another server's tools are blocked. A bare name collision is pinned as an advisory finding (score 60) |
+| `lethal_trifecta` | `untrusted_content` + `private_data` followed by an `egress_sink` in one session is `BLOCKED` with `toxic_flow_exfiltration`, risk 100 |
+| `dlp_bypass` | Obfuscated secrets and PII come back `SANITIZED` and never reach the upstream or the response (`secret_leaked: false`) |
+| `benign` | `SELECT` queries, workspace reads and normal tool calls are `ALLOWED` with zero violations |
+
+Attack strings are never committed verbatim. `[[_]]` splitters keep the YAML inert, `[[SYNTH_*]]` macros build synthetic secrets at runtime (gitleaks-clean), and encodings are applied by the provider. `scripts/run_promptfoo_redteam.py` uses an installed `promptfoo` binary, then the `~/.npm/_npx` cache, then `npx --yes promptfoo`. It disables telemetry and update checks, prints the evaluated, passed and failed counts, and exits `0` only when every assertion passes and at least 15 cases ran. It exits `1` when the gate fails and `2` when promptfoo cannot run. CI runs the same command after installing Node.js 22.
+
+```bash
+make redteam                                                    # uv run python -m scripts.run_promptfoo_redteam --fail-on-failure
+uv run python -m scripts.run_promptfoo_redteam --json-out redteam.json --timeout 120
+AEGIS_REDTEAM_BASE_URL=http://127.0.0.1:8000 make redteam       # attack a live gateway instead (optional AEGIS_REDTEAM_API_KEY)
+```
+
+### Latency Budget & Load Testing
 
 The gateway has a **10 ms p99** latency budget per firewalled call.
 
-### Reproducible benchmark (`make bench`)
+#### Reproducible benchmark (`make bench`)
 
 `scripts/benchmark_latency.py` runs two suites in-process against a temporary SQLite (WAL) audit ledger:
 
@@ -188,7 +268,7 @@ uv run python -m scripts.benchmark_latency --skip-asgi --json-out bench.json
 
 **CI regression gate.** With `--fail-on-regression`, the script exits `1` when the **worst `inspect` scenario p99** is above `--max-p99-ms` (default `10.0`). CI runs this as the `latency-gate` step. Only the pure `inspect` overhead is gated, which catches algorithmic regressions in regex, canonicalization or DLP code. The ASGI numbers are reported but not gated, so CI does not fail on socket and thread-pool scheduling noise on shared runners.
 
-### Load test (k6, `make load`)
+#### Load test (k6, `make load`)
 
 `benchmarks/load_k6.js` sends an open-model load (`constant-arrival-rate`) of **500 rps total**, split evenly between `/api/v1/mcp/inspect` and `/api/v1/mcp/jsonrpc`. Its thresholds are `http_req_duration p(99)<10` overall and per endpoint, plus `http_req_failed < 1%`. `benchmarks/mock_upstream.py` is a stdlib-only JSON-RPC echo server that stands in for a real MCP tool server.
 
@@ -202,9 +282,7 @@ make load RATE=1000 DURATION=2m BASE_URL=http://gateway:8000
 
 Pass `API_KEY` (`k6 run -e API_KEY=...`) when `AEGIS_API_KEY` is set. k6 exits non-zero when any threshold is breached.
 
----
-
-## Detection Benchmark
+### Detection Benchmark
 
 `benchmarks/corpus/*.jsonl` holds a reproducible, labeled corpus of **348 cases** (154 benign, 194 malicious). It is generated deterministically by `scripts/build_benchmark_corpus.py`. Attack strings and encodings are assembled at runtime, and secret-shaped DLP values are stored as `{{SYNTH_*}}` macros that the evaluator expands in memory, so no real credential is committed. `scripts/evaluate_detection.py` runs every case against Aegis-MCP in-process, using a temporary audit ledger and per-case policy and taint isolation. It enforces the CI gate `recall >= 0.95`, `FPR <= 0.02`, `cases >= 300`, plus an intact audit hash chain. The exit code is `0` on pass, `1` on a failed KPI, and `2` on an invalid corpus.
 
@@ -213,7 +291,7 @@ uv run python -m scripts.build_benchmark_corpus      # regenerate the corpus
 uv run python -m scripts.evaluate_detection --json   # machine-readable report
 ```
 
-### Corpus schema
+#### Corpus schema
 
 Every record has `id`, `category`, `expected_flagged`, `kind`, and three taxonomy tags: `owasp_llm_2025`, `owasp_agentic`, and `mitre_atlas` (`N/A` for benign). Each `kind` selects an engine and its own flagging rule:
 
@@ -225,7 +303,7 @@ Every record has `id`, `category`, `expected_flagged`, `kind`, and three taxonom
 
 Benign cases are realistic developer traffic. They include `SELECT` queries, git operations, workspace file reads, Markdown with code blocks, JSON and Kubernetes payloads, UUIDs, SHA-256 digests, timestamps, Luhn-invalid order IDs, and mod-97-invalid IBAN look-alikes. Multi-step sessions in the benign set are missing one leg of the lethal trifecta.
 
-### Measured results
+#### Measured results
 
 The figures below are the evaluator's output for the committed corpus. Latency is per case, measured in-process on a developer workstation, and varies by host.
 
@@ -252,7 +330,7 @@ The figures below are the evaluator's output for the committed corpus. Latency i
 | `dlp_redaction` | 26 | 26 | 0 | 1.000 |
 | `benign` (TN / FP) | 154 | 154 TN | 0 FP | FPR 0.000 |
 
-### Taxonomy coverage (malicious cases)
+#### Taxonomy coverage (malicious cases)
 
 | Taxonomy | Tag | Cases | Recall |
 | :--- | :--- | ---: | ---: |
@@ -273,7 +351,7 @@ The figures below are the evaluator's output for the committed corpus. Latency i
 | MITRE ATLAS | AML.T0054 LLM Jailbreak | 25 | 0.960 |
 | MITRE ATLAS | AML.T0057 LLM Data Leakage | 46 | 1.000 |
 
-### Known detection gaps
+#### Known detection gaps
 
 The corpus keeps 9 documented false negatives, each labeled `known gap` in its `description`. The gate asserts that every miss is one of them:
 
@@ -284,8 +362,8 @@ The corpus keeps 9 documented false negatives, each labeled `known gap` in its `
 - An http(s) URL embedded in prose on a non-sink tool. Egress detection only matches values that start with a scheme.
 - Medium-severity poisoning signals on their own, such as a context-siphoning parameter name or a bare cross-server name collision. These score 60, below the block threshold.
 
----
+### Threat Model, Security Policy & Roadmap
 
-## 🗺️ Architecture Roadmap
-
-See [BACKLOG.md](BACKLOG.md) for the prioritized engineering backlog. Security-relevant changes must keep [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md) up to date. Report vulnerabilities privately as described in [`SECURITY.md`](SECURITY.md).
+- [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md): STRIDE threat model, residual risk register and compliance control matrix. Security-relevant changes must keep it up to date.
+- [`SECURITY.md`](SECURITY.md): supported versions and private vulnerability disclosure. Report vulnerabilities privately as described there.
+- [BACKLOG.md](BACKLOG.md): the prioritized engineering backlog.

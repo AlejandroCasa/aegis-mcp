@@ -1,0 +1,51 @@
+# Aegis-MCP example policy: developer workstation / staging rollout.
+#
+# Intended to run with AEGIS_ENVIRONMENT=dev and AEGIS_POLICY_MODE=monitor:
+# every call is evaluated and audited, violations are recorded with
+# would_block=true, but nothing is blocked. Switch AEGIS_POLICY_MODE=enforce
+# once the shadow-mode audit trail is clean.
+default_action: allow
+
+rules:
+  # Destructive or high-blast-radius tools are denied on every server.
+  - environments: [dev, staging]
+    deny_tools: ["exec_shell", "run_command", "delete_*", "purge_*"]
+  # Repository mutations need a human-in-the-loop approval.
+  - server_name: "github-mcp"
+    environments: [dev, staging]
+    require_approval_tools: ["merge_pull_request", "push_files"]
+
+tool_constraints:
+  # Filesystem access is confined to the developer workspace (realpath checked).
+  - server_name: "filesystem-mcp"
+    environments: [dev, staging]
+    path_allow: ["/workspace"]
+    max_bytes: 1048576
+  # Database exploration is read-only: a single SELECT/WITH statement.
+  - server_name: "postgres-mcp"
+    tool_name: "query"
+    environments: [dev, staging]
+    sql_mode: read_only
+  # Outbound HTTP only to package registries and the code host.
+  - tool_name: "fetch"
+    environments: [dev, staging]
+    egress_allow: ["api.github.com", "*.githubusercontent.com", "pypi.org"]
+    max_bytes: 65536
+
+taint_rules:
+  # Web content is untrusted; database rows are private data. A session that
+  # holds both is denied any egress sink (lethal trifecta defense).
+  - server_name: "web-mcp"
+    roles: [untrusted_content]
+  - server_name: "postgres-mcp"
+    roles: [private_data]
+  - tool_name: "send_*"
+    roles: [egress_sink]
+
+rate_limits:
+  - server_name: "postgres-mcp"
+    tool_name: "query"
+    environments: [dev, staging]
+    rate_limit:
+      capacity: 120
+      refill_per_sec: 10

@@ -183,6 +183,15 @@ class PolicyEngine:
         """Build an engine from a YAML file, or the default policy if None."""
         return cls(load_policy_file(path) if path else None)
 
+    @classmethod
+    def from_yaml_file(cls, path: str | Path) -> Self:
+        """Build an engine from a mandatory YAML policy file.
+
+        Unlike ``from_path`` there is no permissive fallback: a missing,
+        oversized, malformed or invalid file raises ``PolicyLoadError``.
+        """
+        return cls(load_policy_file(path))
+
     @property
     def document(self) -> PolicyDocument:
         """Return a defensive copy of the active policy document."""

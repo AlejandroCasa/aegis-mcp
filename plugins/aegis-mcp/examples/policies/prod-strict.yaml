@@ -1,0 +1,60 @@
+# Aegis-MCP example policy: production, default-deny.
+#
+# Intended to run with AEGIS_ENVIRONMENT=prod and AEGIS_POLICY_MODE=enforce.
+# Only explicitly allowlisted tools are reachable; every allowed call is still
+# subject to argument-level ABAC, toxic-flow taint tracking, rate limits, DLP
+# redaction and the tamper-evident audit ledger.
+default_action: deny
+
+rules:
+  - server_name: "filesystem-mcp"
+    environments: [prod]
+    allow_tools: ["read_file", "list_directory", "search_files"]
+    deny_tools: ["write_file", "move_file", "delete_*"]
+  - server_name: "postgres-mcp"
+    environments: [prod]
+    allow_tools: ["query", "list_tables", "describe_table"]
+  - server_name: "github-mcp"
+    environments: [prod]
+    allow_tools: ["get_*", "list_*", "search_*"]
+    require_approval_tools: ["create_pull_request", "merge_pull_request"]
+  - server_name: "fetch-mcp"
+    environments: [prod]
+    allow_tools: ["fetch"]
+
+tool_constraints:
+  - server_name: "filesystem-mcp"
+    environments: [prod]
+    path_allow: ["/srv/workspace"]
+    max_bytes: 262144
+  - server_name: "postgres-mcp"
+    tool_name: "query"
+    environments: [prod]
+    sql_mode: read_only
+    max_bytes: 16384
+  - server_name: "fetch-mcp"
+    tool_name: "fetch"
+    environments: [prod]
+    egress_allow: ["api.github.com", "*.internal.example.com"]
+    max_bytes: 65536
+    max_items: 100
+
+taint_rules:
+  # Fetched pages are attacker-controllable AND can exfiltrate via the URL.
+  - server_name: "fetch-mcp"
+    environments: [prod]
+    roles: [untrusted_content, egress_sink]
+  - server_name: "postgres-mcp"
+    environments: [prod]
+    roles: [private_data]
+
+rate_limits:
+  - server_name: "postgres-mcp"
+    tool_name: "query"
+    environments: [prod]
+    rate_limit:
+      capacity: 30
+      refill_per_sec: 1
+    velocity_limit:
+      window_seconds: 60
+      max_reads: 20
