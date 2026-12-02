@@ -410,6 +410,7 @@ def test_mcp_registry_server_json_and_dockerfile_label() -> None:
     expected_name = "io.github.AlejandroCasa/aegis-mcp"
     assert manifest["name"] == expected_name
     assert manifest["version"] == version
+    assert len(manifest["description"]) <= 100
     pkg = manifest["packages"][0]
     assert pkg["registryType"] == "oci"
     assert pkg["identifier"] == f"ghcr.io/alejandrocasa/aegis-mcp:{version}"
