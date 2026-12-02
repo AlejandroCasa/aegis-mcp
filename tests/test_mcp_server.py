@@ -400,3 +400,20 @@ def test_glama_manifest_and_pyproject_metadata() -> None:
         project = tomllib.load(handle)["project"]
     assert project["license"] == "Apache-2.0"
     assert project["urls"]["Repository"] == "https://github.com/AlejandroCasa/aegis-mcp"
+
+
+def test_mcp_registry_server_json_and_dockerfile_label() -> None:
+    manifest = json.loads((ROOT / "server.json").read_text(encoding="utf-8"))
+    with (ROOT / "pyproject.toml").open("rb") as handle:
+        version = tomllib.load(handle)["project"]["version"]
+
+    expected_name = "io.github.AlejandroCasa/aegis-mcp"
+    assert manifest["name"] == expected_name
+    assert manifest["version"] == version
+    pkg = manifest["packages"][0]
+    assert pkg["registryType"] == "oci"
+    assert pkg["identifier"] == f"ghcr.io/alejandrocasa/aegis-mcp:{version}"
+    assert pkg["transport"] == {"type": "stdio"}
+
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert f'LABEL io.modelcontextprotocol.server.name="{expected_name}"' in dockerfile
