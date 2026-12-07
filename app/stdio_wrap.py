@@ -93,6 +93,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m app.stdio_wrap",
         description="Firewall a local stdio MCP server with Aegis-MCP.",
+        epilog="Client onboarding: aegis-mcp-wrap --install|--unwrap --help",
     )
     parser.add_argument("--server-name", default=None)
     parser.add_argument("--agent-id", default="stdio-agent")
@@ -485,8 +486,13 @@ def run(config: WrapConfig, stdin: IO[bytes], stdout: IO[bytes]) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI entry point."""
-    config = parse_args(argv)
+    """CLI entry point (``--install``/``--unwrap`` route to client onboarding)."""
+    from app import client_wrap  # local import: client_wrap imports this module
+
+    args = list(sys.argv[1:] if argv is None else argv)
+    if client_wrap.is_onboarding_argv(args):
+        return client_wrap.main(args)
+    config = parse_args(args)
     return run(config, sys.stdin.buffer, sys.stdout.buffer)
 
 
