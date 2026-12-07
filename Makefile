@@ -4,6 +4,9 @@
 ITERATIONS ?= 500
 WARMUP ?= 50
 MAX_P99_MS ?= 10.0
+# Latency gate (mirrors CI): gate inspect p95, always report p99
+GATE_PERCENTILE ?= 95
+MAX_GATE_MS ?= 10.0
 RATE ?= 500
 DURATION ?= 60s
 BASE_URL ?= http://127.0.0.1:8000
@@ -23,7 +26,7 @@ test:
 	uv run pytest -v --cov=app --cov-report=term-missing --cov-fail-under=85
 
 ## Full quality gate: lock, format, lint, types, SAST, deps, complexity,
-## coverage, fuzz self-test, detection KPIs, p99 latency regression and the
+## coverage, fuzz self-test, detection KPIs, p95 latency regression and the
 ## promptfoo adversarial red-team (needs Node.js 22 / npx)
 check:
 	uv lock --check
@@ -37,7 +40,7 @@ check:
 	uv run pytest -v --cov=app --cov-report=term-missing --cov-fail-under=90
 	uv run python -m fuzz.fuzz_firewall --self-test
 	uv run python -m scripts.evaluate_detection --min-recall 0.95 --max-fpr 0.02 --min-cases 300
-	uv run python -m scripts.benchmark_latency --iterations 300 --max-p99-ms 10.0 --fail-on-regression
+	uv run python -m scripts.benchmark_latency --iterations 300 --gate-percentile ${GATE_PERCENTILE} --max-ms ${MAX_GATE_MS} --fail-on-regression
 	uv run python -m scripts.run_promptfoo_redteam --fail-on-failure
 
 ## promptfoo adversarial red-team (L3): prompt injection, tool poisoning,
@@ -53,9 +56,10 @@ docker:
 bench:
 	uv run python -m scripts.benchmark_latency --iterations ${ITERATIONS} --warmup ${WARMUP} --max-p99-ms ${MAX_P99_MS}
 
-## CI p99 regression gate (exits 1 if MCPFirewall.inspect p99 > budget)
+## CI latency regression gate (exits 1 if MCPFirewall.inspect p95 > budget;
+## p99 is still reported). Override with GATE_PERCENTILE=99 MAX_GATE_MS=5.0
 bench-gate:
-	uv run python -m scripts.benchmark_latency --iterations 300 --max-p99-ms ${MAX_P99_MS} --fail-on-regression
+	uv run python -m scripts.benchmark_latency --iterations 300 --gate-percentile ${GATE_PERCENTILE} --max-ms ${MAX_GATE_MS} --fail-on-regression
 
 ## k6 load test against a running gateway (start mock upstream + uvicorn first)
 load:

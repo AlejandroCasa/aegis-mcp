@@ -224,7 +224,7 @@ uv run mypy --strict app tests fuzz scripts
 uv run pytest -v --cov=app --cov-report=term-missing --cov-fail-under=85
 uv run python -m fuzz.fuzz_firewall --self-test
 uv run python -m scripts.evaluate_detection --min-recall 0.95 --max-fpr 0.02 --min-cases 300
-uv run python -m scripts.benchmark_latency --iterations 300 --max-p99-ms 10.0 --fail-on-regression
+uv run python -m scripts.benchmark_latency --iterations 300 --gate-percentile 95 --max-ms 10.0 --fail-on-regression
 uv run python -m scripts.run_promptfoo_redteam --fail-on-failure
 ```
 
@@ -268,11 +268,13 @@ For each scenario it reports p50 / p95 / p99 / max latency in ms and sequential 
 
 ```bash
 make bench                                      # or: uv run python -m scripts.benchmark_latency
-make bench-gate                                 # CI gate: --iterations 300 --fail-on-regression
+make bench-gate                                 # CI gate: --iterations 300 --gate-percentile 95 --fail-on-regression
 uv run python -m scripts.benchmark_latency --skip-asgi --json-out bench.json
 ```
 
-**CI regression gate.** With `--fail-on-regression`, the script exits `1` when the **worst `inspect` scenario p99** is above `--max-p99-ms` (default `10.0`). CI runs this as the `latency-gate` step. Only the pure `inspect` overhead is gated, which catches algorithmic regressions in regex, canonicalization or DLP code. The ASGI numbers are reported but not gated, so CI does not fail on socket and thread-pool scheduling noise on shared runners.
+**CI regression gate.** With `--fail-on-regression`, the script exits `1` when the **worst `inspect` scenario** at `--gate-percentile` (`95` or `99`, default `99`) is above `--max-ms` (alias `--max-p99-ms`, default `10.0`). p50 / p95 / p99 / max are always reported, and the gate verdict always shows the worst `inspect` p99 even when p95 is gated. CI runs this as the `latency-gate` step with `--gate-percentile 95`, so single disk or scheduling spikes on shared runners do not fail the build. Only the pure `inspect` overhead is gated, which catches algorithmic regressions in regex, canonicalization or DLP code. The ASGI numbers are reported but not gated, so CI does not fail on socket and thread-pool scheduling noise on shared runners.
+
+**Flake hardening.** On Linux the throwaway ledger is created on `/dev/shm` (tmpfs) when it exists and is writable, so runner disk fsync jitter stays out of the tail; otherwise the default temporary directory is used. The JSON report records this as `environment.temp_root` / `environment.tmpfs`. CI skips only the latency step on pull requests that change nothing but `LICENSE`, `*.md` or `.gitignore` files (`scripts/ci_changed_files.py`); every other gate still runs.
 
 #### Load test (k6, `make load`)
 
