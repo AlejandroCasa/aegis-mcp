@@ -32,7 +32,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Assert tag == pyproject == Chart.yaml == CHANGELOG
+      - name: Assert tag == pyproject == Chart.yaml == server.json == CHANGELOG
         run: python3 -m scripts.check_release_version --tag "${GITHUB_REF_NAME}"
 
       - name: Install Helm
@@ -67,6 +67,54 @@ jobs:
             echo "replicaCount=2 must be rejected (hash-chain fork)" >&2
             exit 1
           fi
+
+  # ===========================================================================
+  # 1b. PyPI wheel + sdist (`uvx aegis-mcp`) via Trusted Publishing (OIDC).
+  #     No API token exists anywhere: PyPI trusts this repository, workflow
+  #     file and `pypi` environment. PEP 740 attestations are on by default.
+  # ===========================================================================
+  pypi:
+    name: PyPI Wheel & sdist (Trusted Publishing)
+    needs: chart
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/aegis-mcp/
+    permissions:
+      contents: read
+      id-token: write # PyPI Trusted Publishing OIDC exchange
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4.2.2
+        with:
+          persist-credentials: false
+
+      # No cache on the release path (cache-poisoning hardening).
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6.4.3
+        with:
+          enable-cache: false
+
+      - name: Build wheel and sdist
+        run: uv build --no-sources --out-dir dist
+
+      - name: Smoke-check wheel (version, layout, console scripts)
+        run: |
+          wheel="dist/aegis_mcp-${GITHUB_REF_NAME#v}-py3-none-any.whl"
+          test -f "${wheel}"
+          test -f "dist/aegis_mcp-${GITHUB_REF_NAME#v}.tar.gz"
+          if unzip -Z1 "${wheel}" | grep -Ev '^(app/|aegis_mcp-[^/]+\.dist-info/)'; then
+            echo "wheel ships files outside app/ (would pollute site-packages)" >&2
+            exit 1
+          fi
+          for cmd in aegis-mcp aegis-mcp-wrap aegis-mcp-scan; do
+            uv run --isolated --no-project --with "${wheel}" "${cmd}" --help > /dev/null
+          done
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@v1.12.4
+        with:
+          packages-dir: dist/
 
   # ===========================================================================
   # 2. Multi-arch build + push, CycloneDX SBOM, cosign keyless sign & attest

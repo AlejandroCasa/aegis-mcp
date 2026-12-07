@@ -4,6 +4,7 @@ version = "0.2.0"
 description = "Zero-Trust Firewall, DLP Redactor & Cryptographic Audit Proxy for Model Context Protocol (MCP) Servers."
 readme = "README.md"
 license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 authors = [
     { name = "Alejandro Casa", email = "a.casarodriguez@gmail.com" },
@@ -31,6 +32,11 @@ dependencies = [
     "pyyaml>=6.0.2",
     "uvicorn[standard]>=0.34.0",
 ]
+
+[project.scripts]
+aegis-mcp = "app.mcp_server:main"
+aegis-mcp-wrap = "app.stdio_wrap:main"
+aegis-mcp-scan = "app.scan:main"
 
 [project.urls]
 Homepage = "https://github.com/AlejandroCasa/aegis-mcp"
@@ -62,7 +68,13 @@ dev = [
 ]
 
 [tool.uv]
-package = false
+package = true
+
+[tool.uv.build-backend]
+# Ship only the `app` package: scripts/, tests/, benchmarks/ and deploy/ stay
+# out of site-packages. `module-root = ""` maps the flat (non-src) layout.
+module-root = ""
+module-name = "app"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

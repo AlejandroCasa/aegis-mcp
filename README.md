@@ -2,6 +2,8 @@
 
 [![Aegis-MCP MCP server](https://glama.ai/mcp/servers/AlejandroCasa/aegis-mcp/badges/score.svg)](https://glama.ai/mcp/servers/AlejandroCasa/aegis-mcp)
 
+<!-- MCP Registry PyPI ownership marker (do not remove): mcp-name: io.github.AlejandroCasa/aegis-mcp -->
+
 A lightweight, cloud-native **Zero-Trust Firewall, DLP Redactor & Cryptographic Audit Proxy** for **Model Context Protocol (MCP)** servers, built with **Python 3.12**, **FastAPI**, **Pydantic v2**, **SQLite**, and **uv**.
 
 Aegis-MCP sits between AI Agents (Claude Desktop, Cursor, autonomous orchestrators) and downstream MCP servers, inspecting every `tools/call` invocation in real time to block **Indirect Prompt Injection**, **Destructive SQL/Shell Execution**, and **Path Traversal**, while automatically scrubbing **PII & Secrets** and recording every decision in a **tamper-evident SHA-256 hash-chained SQLite ledger**.
@@ -78,6 +80,16 @@ Every request from an MCP host passes through the gateway pipeline in order: ide
 ---
 
 ## Quick Start
+
+### Install from PyPI (`uvx`)
+
+The `aegis-mcp` wheel ships the `app` package plus three console scripts; no checkout needed:
+
+```bash
+uvx aegis-mcp --environment dev                                   # standalone stdio MCP server (app.mcp_server)
+uvx --from aegis-mcp aegis-mcp-wrap --server-name fs -- npx -y @modelcontextprotocol/server-filesystem /srv/workspace
+uvx --from aegis-mcp aegis-mcp-scan --manifest servers.json --json   # poisoning scanner (app.scan)
+```
 
 ### Install as an Agent Skill (Claude Code, Cursor, Windsurf, Copilot)
 
@@ -187,6 +199,7 @@ Point any Streamable HTTP MCP client at `/mcp` with `X-Aegis-MCP-Server: <server
 ```bash
 uv run python -m scripts.scan_mcp_server --url https://host/mcp --header "Authorization: Bearer <token>" --fail-on high
 uv run python -m scripts.scan_mcp_server --manifest servers.json --json   # {"servers": {...}} enables shadowing checks
+uvx --from aegis-mcp aegis-mcp-scan --manifest servers.json            # same CLI from PyPI (implementation: app/scan.py)
 ```
 
 Exit codes: `0` clean, `1` findings at/above `--fail-on`, `2` connection/protocol error.

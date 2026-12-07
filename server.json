@@ -52,6 +52,39 @@
           "isSecret": false
         }
       ]
+    },
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "aegis-mcp",
+      "version": "0.2.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "AEGIS_ENVIRONMENT",
+          "description": "Deployment environment (dev, staging, prod). In prod, startup fails closed without a policy file.",
+          "default": "dev",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "AEGIS_POLICY_MODE",
+          "description": "Enforcement mode: enforce blocks violations, monitor audits would_block without blocking.",
+          "default": "enforce",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "AEGIS_ENABLE_DLP_REDACTION",
+          "description": "Enable deterministic PII and secret redaction.",
+          "default": "true",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
     }
   ]
 }
