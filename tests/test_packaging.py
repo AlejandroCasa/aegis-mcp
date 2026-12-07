@@ -1,6 +1,6 @@
 """PyPI distribution: console scripts, server.json packages, release OIDC job.
 
-Covers the ``uvx aegis-mcp`` packaging contract: ``[project.scripts]`` entry
+Covers the ``uvx aegis-mcp-gateway`` packaging contract: ``[project.scripts]`` entry
 points resolve to callable ``main`` functions, the wheel ships only ``app``,
 ``server.json`` advertises both the ``oci`` and ``pypi`` packages, the release
 workflow publishes via PyPI Trusted Publishing with least privilege, and the
@@ -31,6 +31,7 @@ SERVER_NAME = "io.github.AlejandroCasa/aegis-mcp"
 _PINNED_REF = re.compile(r"@(?:v\d+\.\d+\.\d+|[0-9a-f]{40})$")
 
 EXPECTED_SCRIPTS = {
+    "aegis-mcp-gateway": "app.mcp_server:main",
     "aegis-mcp": "app.mcp_server:main",
     "aegis-mcp-wrap": "app.stdio_wrap:main",
     "aegis-mcp-scan": "app.scan:main",
@@ -83,7 +84,7 @@ def test_project_scripts_resolve_to_callable_main(name: str, target: str) -> Non
 
 
 def test_installed_distribution_exposes_console_scripts() -> None:
-    entry_points = metadata.distribution("aegis-mcp").entry_points
+    entry_points = metadata.distribution("aegis-mcp-gateway").entry_points
     scripts = {
         ep.name: ep.value for ep in entry_points if ep.group == "console_scripts"
     }
@@ -134,7 +135,7 @@ def test_server_json_pypi_package_matches_project(
     server: dict[str, Any], pyproject: dict[str, Any]
 ) -> None:
     pypi = _packages(server)["pypi"]
-    assert pypi["identifier"] == pyproject["project"]["name"] == "aegis-mcp"
+    assert pypi["identifier"] == pyproject["project"]["name"] == "aegis-mcp-gateway"
     assert pypi["version"] == pyproject["project"]["version"] == server["version"]
     assert pypi["registryBaseUrl"] == "https://pypi.org"
     assert pypi["runtimeHint"] == "uvx"
@@ -158,7 +159,7 @@ def test_server_json_packages_share_environment_variables(
 def test_readme_carries_mcp_registry_pypi_ownership_marker() -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert f"mcp-name: {SERVER_NAME}" in readme
-    assert "uvx aegis-mcp" in readme
+    assert "uvx aegis-mcp-gateway" in readme
     assert "aegis-mcp-wrap" in readme
     assert "aegis-mcp-scan" in readme
 
@@ -222,7 +223,9 @@ def test_pypi_job_runs_after_chart_gate_with_least_privilege(
     assert pypi_job["needs"] == "chart"
     assert pypi_job["permissions"] == {"contents": "read", "id-token": "write"}
     assert pypi_job["environment"]["name"] == "pypi"
-    assert pypi_job["environment"]["url"] == "https://pypi.org/project/aegis-mcp/"
+    assert (
+        pypi_job["environment"]["url"] == "https://pypi.org/project/aegis-mcp-gateway/"
+    )
 
 
 def test_pypi_job_actions_are_pinned(pypi_job: dict[str, Any]) -> None:

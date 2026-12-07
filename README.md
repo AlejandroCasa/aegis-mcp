@@ -83,12 +83,12 @@ Every request from an MCP host passes through the gateway pipeline in order: ide
 
 ### Install from PyPI (`uvx`)
 
-The `aegis-mcp` wheel ships the `app` package plus three console scripts; no checkout needed:
+The `aegis-mcp-gateway` wheel ships the `app` package plus console scripts (`aegis-mcp-gateway`, `aegis-mcp`, `aegis-mcp-wrap`, `aegis-mcp-scan`); no checkout needed:
 
 ```bash
-uvx aegis-mcp --environment dev                                   # standalone stdio MCP server (app.mcp_server)
-uvx --from aegis-mcp aegis-mcp-wrap --server-name fs -- npx -y @modelcontextprotocol/server-filesystem /srv/workspace
-uvx --from aegis-mcp aegis-mcp-scan --manifest servers.json --json   # poisoning scanner (app.scan)
+uvx aegis-mcp-gateway --environment dev                                   # standalone stdio MCP server (app.mcp_server)
+uvx --from aegis-mcp-gateway aegis-mcp-wrap --server-name fs -- npx -y @modelcontextprotocol/server-filesystem /srv/workspace
+uvx --from aegis-mcp-gateway aegis-mcp-scan --manifest servers.json --json   # poisoning scanner (app.scan)
 ```
 
 ### One-command client onboarding (Claude Desktop / Cursor)
@@ -96,7 +96,7 @@ uvx --from aegis-mcp aegis-mcp-scan --manifest servers.json --json   # poisoning
 `aegis-mcp-wrap --install` puts the wrapper in front of every local (`command`-based) entry in your `mcpServers` config. It runs in `monitor` mode: everything is audited and nothing is blocked. `--unwrap` restores the original entries exactly:
 
 ```bash
-uv tool install aegis-mcp                # persistent install, so the config points at a stable binary
+uv tool install aegis-mcp-gateway        # persistent install, so the config points at a stable binary
 aegis-mcp-wrap --install --dry-run       # preview the config diff and starter policy; writes nothing
 aegis-mcp-wrap --install                 # wrap Claude Desktop + Cursor configs (auto-detected)
 aegis-mcp-wrap --unwrap                  # restore the original command/args/env
@@ -220,7 +220,7 @@ Point any Streamable HTTP MCP client at `/mcp` with `X-Aegis-MCP-Server: <server
 ```bash
 uv run python -m scripts.scan_mcp_server --url https://host/mcp --header "Authorization: Bearer <token>" --fail-on high
 uv run python -m scripts.scan_mcp_server --manifest servers.json --json   # {"servers": {...}} enables shadowing checks
-uvx --from aegis-mcp aegis-mcp-scan --manifest servers.json            # same CLI from PyPI (implementation: app/scan.py)
+uvx --from aegis-mcp-gateway aegis-mcp-scan --manifest servers.json    # same CLI from PyPI (implementation: app/scan.py)
 ```
 
 Exit codes: `0` clean, `1` findings at/above `--fail-on`, `2` connection/protocol error.

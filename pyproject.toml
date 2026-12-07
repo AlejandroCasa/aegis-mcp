@@ -1,5 +1,5 @@
 [project]
-name = "aegis-mcp"
+name = "aegis-mcp-gateway"
 version = "0.2.0"
 description = "Zero-Trust Firewall, DLP Redactor & Cryptographic Audit Proxy for Model Context Protocol (MCP) Servers."
 readme = "README.md"
@@ -34,6 +34,7 @@ dependencies = [
 ]
 
 [project.scripts]
+aegis-mcp-gateway = "app.mcp_server:main"
 aegis-mcp = "app.mcp_server:main"
 aegis-mcp-wrap = "app.stdio_wrap:main"
 aegis-mcp-scan = "app.scan:main"

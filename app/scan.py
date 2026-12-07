@@ -2,7 +2,7 @@
 
 Usage::
 
-    uvx --from aegis-mcp aegis-mcp-scan --url https://host/mcp \\
+    uvx --from aegis-mcp-gateway aegis-mcp-scan --url https://host/mcp \\
         --header "Authorization: Bearer <token>" --fail-on high
     uv run python -m app.scan --manifest servers.json --json
 

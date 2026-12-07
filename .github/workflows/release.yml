@@ -69,7 +69,7 @@ jobs:
           fi
 
   # ===========================================================================
-  # 1b. PyPI wheel + sdist (`uvx aegis-mcp`) via Trusted Publishing (OIDC).
+  # 1b. PyPI wheel + sdist (`uvx aegis-mcp-gateway`) via Trusted Publishing (OIDC).
   #     No API token exists anywhere: PyPI trusts this repository, workflow
   #     file and `pypi` environment. PEP 740 attestations are on by default.
   # ===========================================================================
@@ -79,7 +79,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/project/aegis-mcp/
+      url: https://pypi.org/project/aegis-mcp-gateway/
     permissions:
       contents: read
       id-token: write # PyPI Trusted Publishing OIDC exchange
@@ -100,14 +100,14 @@ jobs:
 
       - name: Smoke-check wheel (version, layout, console scripts)
         run: |
-          wheel="dist/aegis_mcp-${GITHUB_REF_NAME#v}-py3-none-any.whl"
+          wheel="dist/aegis_mcp_gateway-${GITHUB_REF_NAME#v}-py3-none-any.whl"
           test -f "${wheel}"
-          test -f "dist/aegis_mcp-${GITHUB_REF_NAME#v}.tar.gz"
-          if unzip -Z1 "${wheel}" | grep -Ev '^(app/|aegis_mcp-[^/]+\.dist-info/)'; then
+          test -f "dist/aegis_mcp_gateway-${GITHUB_REF_NAME#v}.tar.gz"
+          if unzip -Z1 "${wheel}" | grep -Ev '^(app/|aegis_mcp_gateway-[^/]+\.dist-info/)'; then
             echo "wheel ships files outside app/ (would pollute site-packages)" >&2
             exit 1
           fi
-          for cmd in aegis-mcp aegis-mcp-wrap aegis-mcp-scan; do
+          for cmd in aegis-mcp-gateway aegis-mcp aegis-mcp-wrap aegis-mcp-scan; do
             uv run --isolated --no-project --with "${wheel}" "${cmd}" --help > /dev/null
           done
 
