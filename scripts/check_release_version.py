@@ -1,4 +1,4 @@
-"""Release-train consistency gate: tag == pyproject == chart == CHANGELOG.
+"""Release gate: tag == pyproject == chart == server.json == CHANGELOG.
 
 Run by ``.github/workflows/release.yml`` before any image is built::
 
@@ -11,6 +11,7 @@ agree with each other (useful before cutting the tag).
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 import tomllib
@@ -19,6 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CHART_PATH = Path("deploy/helm/aegis-mcp/Chart.yaml")
+SERVER_JSON_PATH = Path("server.json")
 _CHANGELOG_HEADING = re.compile(r"^## \[(?P<version>[^\]]+)\]", re.MULTILINE)
 # Top-level scalar keys of Chart.yaml (stdlib only: runs on a bare runner).
 _CHART_KEY = r"^{key}:\s*[\"']?(?P<value>[^\"'\s#]+)[\"']?\s*(?:#.*)?$"
@@ -30,6 +32,27 @@ def _chart_field(chart: str, key: str) -> str:
     return match.group("value") if match else ""
 
 
+def _server_versions(path: Path) -> tuple[tuple[str, str], ...]:
+    """Return ``(label, version)`` pairs declared by an MCP Registry server.json.
+
+    Covers the top-level ``version``, the OCI image tag and every package
+    carrying an explicit ``version`` (e.g. ``pypi``). A missing file yields no
+    pairs, so repositories without a registry manifest are still checkable.
+    """
+    if not path.is_file():
+        return ()
+    document = json.loads(path.read_text(encoding="utf-8"))
+    pairs = [("server.json version", str(document.get("version", "")))]
+    for package in document.get("packages", []):
+        kind = str(package.get("registryType", "?"))
+        if kind == "oci":
+            tag = str(package.get("identifier", "")).rpartition(":")[2]
+            pairs.append(("server.json oci image tag", tag))
+        elif "version" in package:
+            pairs.append((f"server.json {kind} version", str(package["version"])))
+    return tuple(pairs)
+
+
 @dataclass(frozen=True)
 class ReleaseVersions:
     """Every version string the release train must keep in lockstep."""
@@ -38,6 +61,7 @@ class ReleaseVersions:
     chart: str
     app: str
     changelog: tuple[str, ...]
+    server: tuple[tuple[str, str], ...] = ()
 
 
 def read_versions(root: Path = ROOT) -> ReleaseVersions:
@@ -50,6 +74,7 @@ def read_versions(root: Path = ROOT) -> ReleaseVersions:
         chart=_chart_field(chart, "version"),
         app=_chart_field(chart, "appVersion"),
         changelog=tuple(_CHANGELOG_HEADING.findall(changelog)),
+        server=_server_versions(root / SERVER_JSON_PATH),
     )
 
 
@@ -62,6 +87,7 @@ def check(versions: ReleaseVersions, tag: str | None = None) -> list[str]:
             ("pyproject.toml version", versions.pyproject),
             ("Chart.yaml version", versions.chart),
             ("Chart.yaml appVersion", versions.app),
+            *versions.server,
         )
         if value != expected
     ]
@@ -73,7 +99,9 @@ def check(versions: ReleaseVersions, tag: str | None = None) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point; exit status 1 on any inconsistency."""
     parser = argparse.ArgumentParser(
-        description="Check tag, pyproject, Helm chart and CHANGELOG versions agree."
+        description=(
+            "Check tag, pyproject, Helm chart, server.json and CHANGELOG agree."
+        )
     )
     parser.add_argument("--tag", help="git tag being released, e.g. v0.2.0")
     parser.add_argument("--root", type=Path, default=ROOT)

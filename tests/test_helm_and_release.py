@@ -92,7 +92,9 @@ def test_check_reports_every_mismatch() -> None:
 
 def test_check_rejects_tag_ahead_of_sources() -> None:
     errors = crv.check(crv.read_versions(ROOT), "v9.9.9")
-    assert len(errors) == 4
+    # pyproject, chart version/appVersion, CHANGELOG, and server.json
+    # (top-level version, oci image tag, pypi package version).
+    assert len(errors) == 7
 
 
 def _fake_repo(root: Path, chart_version: str) -> Path:

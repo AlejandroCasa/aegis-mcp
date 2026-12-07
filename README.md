@@ -2,6 +2,8 @@
 
 [![Aegis-MCP MCP server](https://glama.ai/mcp/servers/AlejandroCasa/aegis-mcp/badges/score.svg)](https://glama.ai/mcp/servers/AlejandroCasa/aegis-mcp)
 
+<!-- MCP Registry PyPI ownership marker (do not remove): mcp-name: io.github.AlejandroCasa/aegis-mcp -->
+
 A lightweight, cloud-native **Zero-Trust Firewall, DLP Redactor & Cryptographic Audit Proxy** for **Model Context Protocol (MCP)** servers, built with **Python 3.12**, **FastAPI**, **Pydantic v2**, **SQLite**, and **uv**.
 
 Aegis-MCP sits between AI Agents (Claude Desktop, Cursor, autonomous orchestrators) and downstream MCP servers, inspecting every `tools/call` invocation in real time to block **Indirect Prompt Injection**, **Destructive SQL/Shell Execution**, and **Path Traversal**, while automatically scrubbing **PII & Secrets** and recording every decision in a **tamper-evident SHA-256 hash-chained SQLite ledger**.
@@ -78,6 +80,37 @@ Every request from an MCP host passes through the gateway pipeline in order: ide
 ---
 
 ## Quick Start
+
+### Install from PyPI (`uvx`)
+
+The `aegis-mcp-gateway` wheel ships the `app` package plus console scripts (`aegis-mcp-gateway`, `aegis-mcp`, `aegis-mcp-wrap`, `aegis-mcp-scan`); no checkout needed:
+
+```bash
+uvx aegis-mcp-gateway --environment dev                                   # standalone stdio MCP server (app.mcp_server)
+uvx --from aegis-mcp-gateway aegis-mcp-wrap --server-name fs -- npx -y @modelcontextprotocol/server-filesystem /srv/workspace
+uvx --from aegis-mcp-gateway aegis-mcp-scan --manifest servers.json --json   # poisoning scanner (app.scan)
+```
+
+### One-command client onboarding (Claude Desktop / Cursor)
+
+`aegis-mcp-wrap --install` puts the wrapper in front of every local (`command`-based) entry in your `mcpServers` config. It runs in `monitor` mode: everything is audited and nothing is blocked. `--unwrap` restores the original entries exactly:
+
+```bash
+uv tool install aegis-mcp-gateway        # persistent install, so the config points at a stable binary
+aegis-mcp-wrap --install --dry-run       # preview the config diff and starter policy; writes nothing
+aegis-mcp-wrap --install                 # wrap Claude Desktop + Cursor configs (auto-detected)
+aegis-mcp-wrap --unwrap                  # restore the original command/args/env
+aegis-mcp-wrap --install --client cursor --config ./.cursor/mcp.json --policy ./aegis-policy.yaml
+```
+
+- `--client auto|claude|cursor|all` (default `auto`, which uses whichever configs exist) or `--config PATH`. Default config locations:
+  - Claude Desktop: `%APPDATA%\Claude\claude_desktop_config.json` (Windows), `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS), `~/.config/Claude/claude_desktop_config.json` (Linux).
+  - Cursor: `~/.cursor/mcp.json` and `./.cursor/mcp.json`.
+- Each wrapped entry runs `aegis-mcp-wrap --server-name <name> --policy <policy> -- <original command> <args...>` with `AEGIS_POLICY_MODE=monitor` added to its `env`.
+- URL-only (remote) entries and entries that are already wrapped are skipped, so re-running is safe. Unrelated JSON keys and existing `env` vars are preserved.
+- Before every change, a timestamped `<config>.aegis-backup.<UTC timestamp>` copy is written next to the config. The new config is then written atomically, keeping the original file permissions. Malformed JSON is rejected (exit code `1`) and the file is left untouched.
+- `--policy PATH` (default `~/.config/aegis-mcp/monitor-policy.yaml`) gets a starter policy only if no file exists at that path; an existing policy is never overwritten. When you are ready to block, switch the entries to `AEGIS_POLICY_MODE=enforce`.
+- `--wrapper-command CMD` overrides the wrapper binary. By default it is the absolute path of `aegis-mcp-wrap` found on `PATH`, because GUI hosts run with a minimal `PATH`.
 
 ### Install as an Agent Skill (Claude Code, Cursor, Windsurf, Copilot)
 
@@ -187,6 +220,7 @@ Point any Streamable HTTP MCP client at `/mcp` with `X-Aegis-MCP-Server: <server
 ```bash
 uv run python -m scripts.scan_mcp_server --url https://host/mcp --header "Authorization: Bearer <token>" --fail-on high
 uv run python -m scripts.scan_mcp_server --manifest servers.json --json   # {"servers": {...}} enables shadowing checks
+uvx --from aegis-mcp-gateway aegis-mcp-scan --manifest servers.json    # same CLI from PyPI (implementation: app/scan.py)
 ```
 
 Exit codes: `0` clean, `1` findings at/above `--fail-on`, `2` connection/protocol error.
@@ -224,7 +258,7 @@ uv run mypy --strict app tests fuzz scripts
 uv run pytest -v --cov=app --cov-report=term-missing --cov-fail-under=85
 uv run python -m fuzz.fuzz_firewall --self-test
 uv run python -m scripts.evaluate_detection --min-recall 0.95 --max-fpr 0.02 --min-cases 300
-uv run python -m scripts.benchmark_latency --iterations 300 --max-p99-ms 10.0 --fail-on-regression
+uv run python -m scripts.benchmark_latency --iterations 300 --gate-percentile 95 --max-ms 10.0 --fail-on-regression
 uv run python -m scripts.run_promptfoo_redteam --fail-on-failure
 ```
 
@@ -268,11 +302,13 @@ For each scenario it reports p50 / p95 / p99 / max latency in ms and sequential 
 
 ```bash
 make bench                                      # or: uv run python -m scripts.benchmark_latency
-make bench-gate                                 # CI gate: --iterations 300 --fail-on-regression
+make bench-gate                                 # CI gate: --iterations 300 --gate-percentile 95 --fail-on-regression
 uv run python -m scripts.benchmark_latency --skip-asgi --json-out bench.json
 ```
 
-**CI regression gate.** With `--fail-on-regression`, the script exits `1` when the **worst `inspect` scenario p99** is above `--max-p99-ms` (default `10.0`). CI runs this as the `latency-gate` step. Only the pure `inspect` overhead is gated, which catches algorithmic regressions in regex, canonicalization or DLP code. The ASGI numbers are reported but not gated, so CI does not fail on socket and thread-pool scheduling noise on shared runners.
+**CI regression gate.** With `--fail-on-regression`, the script exits `1` when the **worst `inspect` scenario** at `--gate-percentile` (`95` or `99`, default `99`) is above `--max-ms` (alias `--max-p99-ms`, default `10.0`). p50 / p95 / p99 / max are always reported, and the gate verdict always shows the worst `inspect` p99 even when p95 is gated. CI runs this as the `latency-gate` step with `--gate-percentile 95`, so single disk or scheduling spikes on shared runners do not fail the build. Only the pure `inspect` overhead is gated, which catches algorithmic regressions in regex, canonicalization or DLP code. The ASGI numbers are reported but not gated, so CI does not fail on socket and thread-pool scheduling noise on shared runners.
+
+**Flake hardening.** On Linux the throwaway ledger is created on `/dev/shm` (tmpfs) when it exists and is writable, so runner disk fsync jitter stays out of the tail; otherwise the default temporary directory is used. The JSON report records this as `environment.temp_root` / `environment.tmpfs`. CI skips only the latency step on pull requests that change nothing but `LICENSE`, `*.md` or `.gitignore` files (`scripts/ci_changed_files.py`); every other gate still runs.
 
 #### Load test (k6, `make load`)
 
