@@ -1,7 +1,7 @@
 {
   "name": "aegis-mcp",
   "displayName": "Aegis-MCP Zero-Trust Firewall",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "description": "Zero-trust security gateway for Model Context Protocol servers: RBAC/ABAC policies, DLP redaction, tool-poisoning and toxic-flow defense, human-in-the-loop approvals, and a tamper-evident SHA-256 / Merkle audit ledger for stdio and Streamable HTTP MCP traffic.",
   "logo": "assets/logo.svg",
   "author": {

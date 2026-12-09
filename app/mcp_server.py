@@ -41,7 +41,7 @@ from app.stdio_wrap import encode, read_lines
 from app.streamable import SUPPORTED_PROTOCOL_VERSIONS
 
 SERVER_NAME = "aegis-mcp"
-SERVER_VERSION = "0.2.0"
+SERVER_VERSION = "1.0.0"
 DEFAULT_PROTOCOL_VERSION = "2025-03-26"
 SERVER_INSTRUCTIONS = (
     "Aegis-MCP provides Zero-Trust security inspection, deterministic PII/secret "

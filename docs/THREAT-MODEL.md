@@ -1,8 +1,8 @@
-# Aegis-MCP v0.2.0 — STRIDE Threat Model & Regulatory Control Matrix
+# Aegis-MCP v1.0.0 — STRIDE Threat Model & Regulatory Control Matrix
 
 | Field | Value |
 | :--- | :--- |
-| System | Aegis-MCP gateway `0.2.0` (`pyproject.toml`, `deploy/helm/aegis-mcp/Chart.yaml`) |
+| System | Aegis-MCP gateway `1.0.0` (`pyproject.toml`, `deploy/helm/aegis-mcp/Chart.yaml`) |
 | Method | STRIDE per trust boundary, then a control matrix against external frameworks |
 | Last reviewed | 2026-11-27 |
 | Review trigger | Any new transport, trust boundary, persistence backend, or authentication mode; otherwise every minor release |
@@ -224,7 +224,7 @@ Risk ratings are *residual* (after the listed mitigations), on a Likelihood × I
 | R5 | Semantic tool poisoning and natural-language result steering within allowed tools. | M | Accept; combine with least-privilege RBAC and `require_approval` for sinks. |
 | R6 | No dual control on policy updates; no per-agent cap on pending approvals. | M | Mitigate operationally: GitOps-managed policy files and review. Candidate backlog item. |
 | R7 | Webhook payloads are unsigned. | M | Mitigate: mTLS or an authenticated receiver URL. Candidate backlog item. |
-| R8 | SQLite ledger is single-writer and single-replica (no HA) and has no retention policy. | M | Accept for `0.2.x`; tracked as `[persistence/postgres-ledger]` in `BACKLOG.md`. |
+| R8 | SQLite ledger is single-writer and single-replica (no HA) and has no retention policy. | M | Accept for `1.0.x`; tracked as the deferred post-1.0 item `[persistence/postgres-ledger]` in `BACKLOG.md` (built only on confirmed multi-replica demand). |
 | R9 | `monitor` (shadow) mode records but does not block. | L | Accept: by design for rollouts. Alert on `aegis_mcp_shadow_would_block_total`, and never run `prod` in `monitor` without an explicit risk acceptance. |
 
 ---

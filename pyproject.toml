@@ -1,6 +1,6 @@
 [project]
 name = "aegis-mcp-gateway"
-version = "0.2.0"
+version = "1.0.0"
 description = "Zero-Trust Firewall, DLP Redactor & Cryptographic Audit Proxy for Model Context Protocol (MCP) Servers."
 readme = "README.md"
 license = "Apache-2.0"

@@ -33,7 +33,7 @@ from app.poisoning import SEVERITY_ORDER, ScanReport, Severity, scan_servers
 from app.sse import iter_sse_events
 
 PROTOCOL_VERSION = "2025-06-18"
-CLIENT_INFO = {"name": "aegis-mcp-scanner", "version": "0.2.0"}
+CLIENT_INFO = {"name": "aegis-mcp-scanner", "version": "1.0.0"}
 ACCEPT = "application/json, text/event-stream"
 MAX_PAGES = 50
 LIST_METHODS: tuple[tuple[str, str, str], ...] = (

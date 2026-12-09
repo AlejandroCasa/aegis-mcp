@@ -8,6 +8,8 @@ A lightweight, cloud-native **Zero-Trust Firewall, DLP Redactor & Cryptographic 
 
 Aegis-MCP sits between AI Agents (Claude Desktop, Cursor, autonomous orchestrators) and downstream MCP servers, inspecting every `tools/call` invocation in real time to block **Indirect Prompt Injection**, **Destructive SQL/Shell Execution**, and **Path Traversal**, while automatically scrubbing **PII & Secrets** and recording every decision in a **tamper-evident SHA-256 hash-chained SQLite ledger**.
 
+**Project status:** `v1.0.0` is the feature-complete General Availability release. The project is now in **Maintenance Mode**: `1.0.x` patch releases ship security fixes, dependency updates and bug fixes (see [`SECURITY.md`](SECURITY.md) and [`CHANGELOG.md`](CHANGELOG.md)).
+
 ---
 
 ## Architecture
@@ -90,6 +92,39 @@ uvx aegis-mcp-gateway --environment dev                                   # stan
 uvx --from aegis-mcp-gateway aegis-mcp-wrap --server-name fs -- npx -y @modelcontextprotocol/server-filesystem /srv/workspace
 uvx --from aegis-mcp-gateway aegis-mcp-scan --manifest servers.json --json   # poisoning scanner (app.scan)
 ```
+
+### Standalone MCP Server (`python -m app.mcp_server`)
+
+[`app/mcp_server.py`](app/mcp_server.py) exposes the firewall, DLP redactor, poisoning scanner and ledger verifier directly as MCP tools. It speaks newline-delimited JSON-RPC 2.0 over `stdio` (`initialize`, `ping`, `tools/list`, `tools/call`). `stdout` carries only protocol frames; all diagnostics go to `stderr`.
+
+```bash
+uv run python -m app.mcp_server [--environment dev|staging|prod] [--policy PATH] [--db-path PATH]   # from a checkout
+uvx aegis-mcp-gateway --environment dev                                                            # from PyPI, no checkout
+```
+
+Register it as a server in your MCP host's `mcpServers` config (Claude Desktop, Cursor, Windsurf):
+
+```json
+{
+  "mcpServers": {
+    "aegis-mcp": {
+      "command": "uvx",
+      "args": ["aegis-mcp-gateway", "--environment", "dev"],
+      "env": { "AEGIS_POLICY_MODE": "enforce", "AEGIS_ENABLE_DLP_REDACTION": "true" }
+    }
+  }
+}
+```
+
+| Tool | Read-only | Purpose |
+| :--- | :---: | :--- |
+| `aegis_inspect_tool_call` | No | Runs a proposed tool call (`server_name`, `tool_name`, `arguments`, `agent_id`, `environment`, `session_id`) through the full firewall: threat rules, canonicalization, RBAC/ABAC, taint tracking and DLP. Appends the verdict to the hash-chained audit ledger. |
+| `aegis_redact_sensitive_data` | Yes | Deterministically redacts PII and secrets from `text` and/or a JSON `payload`. Does not write to the ledger. |
+| `aegis_scan_mcp_manifest` | Yes | Statically scans an MCP server manifest (instructions, tools, prompts, resources) for tool poisoning, hidden instructions, Unicode smuggling and cross-server shadowing (`foreign_tools`). |
+| `aegis_verify_audit_chain` | Yes | Verifies the SHA-256 hash chain of the SQLite audit ledger (v1 and v2 entries). Returns validity, entry counts, the head hash and the first tampered entry, if any. |
+| `aegis_get_policy_status` | Yes | Reports the active environment, `enforce`/`monitor` mode, fail-closed state, policy SHA-256 version, block threshold and DLP/taint/rate-limit flags. |
+
+The same server ships as the `ghcr.io/alejandrocasa/aegis-mcp` OCI image and the `aegis-mcp-gateway` PyPI package. It is listed in the Official MCP Registry as `io.github.AlejandroCasa/aegis-mcp` (see [`server.json`](server.json)).
 
 ### One-command client onboarding (Claude Desktop / Cursor)
 
@@ -408,4 +443,6 @@ The corpus keeps 9 documented false negatives, each labeled `known gap` in its `
 
 - [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md): STRIDE threat model, residual risk register and compliance control matrix. Security-relevant changes must keep it up to date.
 - [`SECURITY.md`](SECURITY.md): supported versions and private vulnerability disclosure. Report vulnerabilities privately as described there.
-- [BACKLOG.md](BACKLOG.md): the prioritized engineering backlog.
+- [`CHANGELOG.md`](CHANGELOG.md): release notes. `v1.0.0` (GA) is the feature-complete release.
+- [BACKLOG.md](BACKLOG.md): the engineering backlog. Since `v1.0.0` the project is in **Maintenance Mode**: security fixes, dependency updates and bug fixes ship as `1.0.x` patch releases. Deferred post-1.0 items (PostgreSQL HA ledger, external PDP) are built only on confirmed production demand.
+- Releases: every `v*` tag cut by the human release train first lints and policy-checks the Helm chart. It then publishes a cosign-signed multi-arch `ghcr.io` image with an SBOM attestation and SLSA Build L3 provenance, the `aegis-mcp-gateway` PyPI wheels (Trusted Publishing) and the Official MCP Registry entry (`server.json`, GitHub OIDC). The whole release is gated by `scripts/check_release_version.py`.

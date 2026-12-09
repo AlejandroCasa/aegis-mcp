@@ -177,7 +177,7 @@ def test_release_versions_include_every_server_json_version() -> None:
         "server.json oci image tag",
         "server.json pypi version",
     ]
-    assert crv.check(versions, "v0.2.0") == []
+    assert crv.check(versions, "v1.0.0") == []
 
 
 def test_release_check_flags_stale_server_json(tmp_path: Path) -> None:

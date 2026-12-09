@@ -1,4 +1,4 @@
-"""Hardened Helm chart, release supply-chain workflow and v0.2.0 consistency.
+"""Hardened Helm chart, release supply-chain workflow and v1.0.0 consistency.
 
 Static checks always run. Rendering checks run ``helm template`` (and
 ``conftest`` / ``zizmor``) only when those binaries are installed, so the
@@ -19,7 +19,9 @@ import pytest
 import yaml
 
 from app.main import app
+from app.mcp_server import SERVER_VERSION
 from app.ocsf import PRODUCT_VERSION
+from app.scan import CLIENT_INFO
 from scripts import check_release_version as crv
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -58,37 +60,51 @@ def workflow() -> dict[Any, Any]:
 
 
 # --------------------------------------------------------------------------
-# Version consistency (v0.2.0 prep)
+# Version consistency (v1.0.0 GA)
 # --------------------------------------------------------------------------
 
+GA_VERSION = "1.0.0"
 
-def test_project_chart_and_runtime_versions_are_0_2_0() -> None:
+
+def test_project_chart_and_runtime_versions_are_1_0_0() -> None:
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     chart = _load(CHART / "Chart.yaml")
-    assert pyproject["project"]["version"] == "0.2.0"
+    assert pyproject["project"]["version"] == GA_VERSION
     assert chart["apiVersion"] == "v2"
-    assert chart["version"] == "0.2.0"
-    assert chart["appVersion"] == "0.2.0"
-    assert app.version == "0.2.0"
-    assert PRODUCT_VERSION == "0.2.0"
+    assert chart["version"] == GA_VERSION
+    assert chart["appVersion"] == GA_VERSION
+    assert app.version == GA_VERSION
+    assert PRODUCT_VERSION == GA_VERSION
+    assert SERVER_VERSION == GA_VERSION
+    assert CLIENT_INFO["version"] == GA_VERSION
+
+
+def test_deployment_and_plugin_manifests_are_1_0_0() -> None:
+    deployment = _load(ROOT / "k8s" / "deployment.yaml")
+    labels = deployment["metadata"]["labels"]
+    assert labels["app.kubernetes.io/version"] == GA_VERSION
+    plugin = json.loads(
+        (ROOT / "plugins" / "aegis-mcp" / "plugin.json").read_text(encoding="utf-8")
+    )
+    assert plugin["version"] == GA_VERSION
 
 
 def test_repository_release_versions_are_consistent() -> None:
     versions = crv.read_versions(ROOT)
-    assert versions.changelog[:2] == ("Unreleased", "0.2.0")
+    assert versions.changelog[:2] == ("Unreleased", GA_VERSION)
     assert crv.check(versions) == []
-    assert crv.check(versions, "v0.2.0") == []
+    assert crv.check(versions, f"v{GA_VERSION}") == []
 
 
 def test_check_reports_every_mismatch() -> None:
     versions = crv.ReleaseVersions(
-        pyproject="0.2.0", chart="0.1.0", app="0.3.0", changelog=("0.1.0",)
+        pyproject="1.0.0", chart="0.2.0", app="1.1.0", changelog=("0.2.0",)
     )
-    errors = crv.check(versions, "v0.2.0")
+    errors = crv.check(versions, "v1.0.0")
     assert len(errors) == 3
     assert any("Chart.yaml version" in e for e in errors)
     assert any("Chart.yaml appVersion" in e for e in errors)
-    assert any("CHANGELOG.md has no '## [0.2.0]'" in e for e in errors)
+    assert any("CHANGELOG.md has no '## [1.0.0]'" in e for e in errors)
 
 
 def test_check_rejects_tag_ahead_of_sources() -> None:
@@ -143,13 +159,13 @@ def _oci(identifier: str) -> dict[str, Any]:
     }
 
 
-def test_repository_server_json_declares_oci_and_pypi_at_0_2_0() -> None:
+def test_repository_server_json_declares_oci_and_pypi_at_1_0_0() -> None:
     pairs, errors = crv._server_manifest(ROOT / crv.SERVER_JSON_PATH, required=True)
     assert errors == ()
     assert dict(pairs) == {
-        "server.json version": "0.2.0",
-        "server.json oci image tag": "0.2.0",
-        "server.json pypi version": "0.2.0",
+        "server.json version": GA_VERSION,
+        "server.json oci image tag": GA_VERSION,
+        "server.json pypi version": GA_VERSION,
     }
 
 
