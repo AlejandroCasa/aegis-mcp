@@ -7,6 +7,7 @@ suite stays deterministic on machines without them.
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -118,6 +119,105 @@ def test_main_exit_codes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> 
     bad = _fake_repo(tmp_path / "bad", "1.2.4")
     assert crv.main(["--root", str(bad)]) == 1
     assert "Chart.yaml version is '1.2.4'" in capsys.readouterr().err
+
+
+def _write_server_json(root: Path, document: dict[str, Any]) -> Path:
+    path = root / crv.SERVER_JSON_PATH
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return path
+
+
+_GOOD_SERVER: dict[str, Any] = {
+    "version": "1.2.3",
+    "packages": [
+        {"registryType": "oci", "identifier": "ghcr.io/o/r:1.2.3"},
+        {"registryType": "pypi", "identifier": "r", "version": "1.2.3"},
+    ],
+}
+
+
+def _oci(identifier: str) -> dict[str, Any]:
+    return {
+        "version": "1.2.3",
+        "packages": [{"registryType": "oci", "identifier": identifier}],
+    }
+
+
+def test_repository_server_json_declares_oci_and_pypi_at_0_2_0() -> None:
+    pairs, errors = crv._server_manifest(ROOT / crv.SERVER_JSON_PATH, required=True)
+    assert errors == ()
+    assert dict(pairs) == {
+        "server.json version": "0.2.0",
+        "server.json oci image tag": "0.2.0",
+        "server.json pypi version": "0.2.0",
+    }
+
+
+def test_server_json_parity_passes_and_flags_drift(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _fake_repo(tmp_path / "repo", "1.2.3")
+    _write_server_json(repo, _GOOD_SERVER)
+    assert crv.main(["--root", str(repo), "--tag", "v1.2.3"]) == 0
+    capsys.readouterr()
+    assert crv.main(["--root", str(repo), "--tag", "v1.2.4"]) == 1
+    err = capsys.readouterr().err
+    for label in ("server.json version", "oci image tag", "pypi version"):
+        assert f"{label} is '1.2.3', expected '1.2.4'" in err
+
+
+@pytest.mark.parametrize(
+    ("document", "message"),
+    [
+        ({**_GOOD_SERVER, "version": ""}, "server.json version is missing or empty"),
+        (
+            {"packages": _GOOD_SERVER["packages"]},
+            "server.json version is missing or empty",
+        ),
+        (
+            {"version": "1.2.3", "packages": [{"registryType": "pypi"}]},
+            "server.json pypi version is missing or empty",
+        ),
+        (
+            {
+                "version": "1.2.3",
+                "packages": [{"registryType": "npm", "version": None}],
+            },
+            "server.json npm version is missing or empty",
+        ),
+        (_oci("ghcr.io/o/r"), "server.json oci image tag is missing or empty"),
+        (_oci("ghcr.io/o/r:"), "server.json oci image tag is missing or empty"),
+        (_oci("host:5000/o/r"), "server.json oci image tag is missing or empty"),
+        (_oci(":1.2.3"), "server.json oci image tag is missing or empty"),
+        ({"version": "1.2.3", "packages": []}, "server.json declares no packages"),
+        ({"version": "1.2.3"}, "server.json declares no packages"),
+        ({"version": "1.2.3", "packages": ["oci"]}, "server.json declares no packages"),
+    ],
+)
+def test_server_json_structural_defects_fail_the_gate(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    document: dict[str, Any],
+    message: str,
+) -> None:
+    repo = _fake_repo(tmp_path / "repo", "1.2.3")
+    _write_server_json(repo, document)
+    assert crv.main(["--root", str(repo), "--tag", "v1.2.3"]) == 1
+    assert message in capsys.readouterr().err
+
+
+def test_require_server_json_flag(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _fake_repo(tmp_path / "repo", "1.2.3")
+    # Without the flag a repository with no registry manifest stays checkable.
+    assert crv.main(["--root", str(repo), "--tag", "v1.2.3"]) == 0
+    capsys.readouterr()
+    args = ["--root", str(repo), "--tag", "v1.2.3", "--require-server-json"]
+    assert crv.main(args) == 1
+    assert "server.json is missing" in capsys.readouterr().err
+    _write_server_json(repo, _GOOD_SERVER)
+    assert crv.main(args) == 0
 
 
 def test_chart_field_handles_quotes_comments_and_absence() -> None:
@@ -303,6 +403,58 @@ def test_release_supply_chain_steps(workflow: dict[Any, Any]) -> None:
     assert "--type slsaprovenance" in text
     assert "scripts.check_release_version" in text
     assert "policy/helm.rego" in text
+
+
+def _run(job: dict[str, Any]) -> str:
+    return "\n".join(str(s.get("run", "")) for s in job["steps"])
+
+
+_PUBLISHER_IDENTITY = (
+    "https://github.com/modelcontextprotocol/registry/"
+    ".github/workflows/release.yml@.*"
+)
+
+
+def test_chart_gate_requires_server_json(workflow: dict[Any, Any]) -> None:
+    script = _run(workflow["jobs"]["chart"])
+    assert "scripts.check_release_version" in script
+    assert "--require-server-json" in script
+
+
+def test_mcp_registry_job_is_gated_and_least_privilege(
+    workflow: dict[Any, Any],
+) -> None:
+    job = workflow["jobs"]["mcp_registry"]
+    assert job["name"] == "Publish to Official MCP Registry"
+    assert set(job["needs"]) == {"pypi", "verify"}
+    assert job["permissions"] == {"contents": "read", "id-token": "write"}
+    version = str(job["env"]["MCP_PUBLISHER_VERSION"])
+    assert re.fullmatch(r"\d+\.\d+\.\d+", version), version
+    uses = [s["uses"] for s in job["steps"] if "uses" in s]
+    assert "actions/checkout@v4.2.2" in uses
+    assert "sigstore/cosign-installer@v3.8.1" in uses
+
+
+def test_mcp_registry_job_verifies_then_publishes(workflow: dict[Any, Any]) -> None:
+    job = workflow["jobs"]["mcp_registry"]
+    script = _run(job)
+    releases = "https://github.com/modelcontextprotocol/registry/releases/download/"
+    assert releases in script
+    assert "${MCP_PUBLISHER_VERSION}" in script
+    assert ".sigstore.json" in script
+    assert _PUBLISHER_IDENTITY in script
+    verify_step = next(
+        s for s in job["steps"] if "cosign verify-blob" in s.get("run", "")
+    )
+    assert verify_step["env"]["ISSUER"] == "https://token.actions.githubusercontent.com"
+    assert "--require-server-json" in script
+    # Order: verify the binary, authenticate via OIDC, then publish.
+    verify = script.index("cosign verify-blob")
+    login = script.index("./mcp-publisher login github-oidc")
+    publish = script.index("./mcp-publisher publish")
+    assert verify < login < publish
+    for step in job["steps"]:
+        assert "${{" not in step.get("run", ""), step.get("name")
 
 
 # --------------------------------------------------------------------------

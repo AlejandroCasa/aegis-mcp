@@ -32,8 +32,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # --require-server-json: a deleted registry manifest must fail the gate,
+      # otherwise the mcp_registry job below would have nothing to publish.
       - name: Assert tag == pyproject == Chart.yaml == server.json == CHANGELOG
-        run: python3 -m scripts.check_release_version --tag "${GITHUB_REF_NAME}"
+        run: |
+          python3 -m scripts.check_release_version \
+            --tag "${GITHUB_REF_NAME}" --require-server-json
 
       - name: Install Helm
         uses: azure/setup-helm@v4.3.0
@@ -262,3 +266,56 @@ jobs:
           cosign verify-attestation "${ref}" --type slsaprovenance \
             --certificate-oidc-issuer "${ISSUER}" \
             --certificate-identity-regexp '^https://github.com/slsa-framework/slsa-github-generator/.github/workflows/generator_container_slsa3.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'
+
+  # ===========================================================================
+  # 5. Official MCP Registry publication (server.json) via GitHub OIDC.
+  #    Runs only once the PyPI package exists and the ghcr.io image is signed,
+  #    attested and verified: the registry validates both package references.
+  #    No token exists anywhere; `io.github.<owner>/*` names are proven by the
+  #    workflow's OIDC identity. The publisher binary is cosign-verified
+  #    against the upstream registry release workflow before it runs.
+  # ===========================================================================
+  mcp_registry:
+    name: Publish to Official MCP Registry
+    needs: [pypi, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC exchange with registry.modelcontextprotocol.io
+    env:
+      MCP_PUBLISHER_VERSION: "1.8.23"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3.8.1
+
+      - name: Download and verify mcp-publisher (Sigstore keyless)
+        working-directory: ${{ runner.temp }}
+        env:
+          ISSUER: https://token.actions.githubusercontent.com
+        run: |
+          base="https://github.com/modelcontextprotocol/registry/releases/download/v${MCP_PUBLISHER_VERSION}"
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          curl -fsSLO "${base}/${archive}"
+          curl -fsSLO "${base}/${archive}.sigstore.json"
+          cosign verify-blob "${archive}" \
+            --bundle "${archive}.sigstore.json" \
+            --certificate-oidc-issuer "${ISSUER}" \
+            --certificate-identity-regexp '^https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@.*'
+          tar -xzf "${archive}" mcp-publisher
+          mv mcp-publisher "${GITHUB_WORKSPACE}/mcp-publisher"
+
+      - name: Re-assert server.json parity with the release tag
+        run: |
+          python3 -m scripts.check_release_version \
+            --tag "${GITHUB_REF_NAME}" --require-server-json
+
+      - name: Authenticate via GitHub OIDC
+        run: ./mcp-publisher login github-oidc
+
+      - name: Publish server.json
+        run: ./mcp-publisher publish
