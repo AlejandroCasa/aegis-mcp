@@ -629,27 +629,7 @@ class AuditLedger:
 
     def verify(self) -> ChainVerificationResponse:
         """Verify every link (v1 legacy and v2 full-payload) of the chain."""
-        entries = self.list_entries()
-        expected_prev = GENESIS_HASH
-        seen_v2 = False
-        for entry in entries:
-            if not _link_is_valid(entry, expected_prev, seen_v2):
-                return ChainVerificationResponse(
-                    valid=False,
-                    total_entries=len(entries),
-                    head_hash=entries[-1].entry_hash,
-                    corrupted_entry_id=entry.id,
-                    legacy_entries=_legacy_count(entries),
-                )
-            seen_v2 = seen_v2 or entry.hash_version == LEDGER_HASH_VERSION
-            expected_prev = entry.entry_hash
-        return ChainVerificationResponse(
-            valid=True,
-            total_entries=len(entries),
-            head_hash=expected_prev,
-            corrupted_entry_id=None,
-            legacy_entries=_legacy_count(entries),
-        )
+        return verify_entries(self.list_entries())
 
     def reset(self) -> None:
         """Delete every entry and checkpoint (deterministic test isolation)."""
@@ -661,6 +641,34 @@ class AuditLedger:
 def _legacy_count(entries: list[AuditEntry]) -> int:
     """Number of v1 (pre full-payload binding) entries."""
     return sum(1 for entry in entries if entry.hash_version == LEGACY_HASH_VERSION)
+
+
+def verify_entries(entries: list[AuditEntry]) -> ChainVerificationResponse:
+    """Verify an ordered, complete chain of entries (no database needed).
+
+    Shared by ``AuditLedger.verify`` and the offline evidence-bundle verifier
+    so both apply identical v1/v2 link and no-downgrade rules.
+    """
+    expected_prev = GENESIS_HASH
+    seen_v2 = False
+    for entry in entries:
+        if not _link_is_valid(entry, expected_prev, seen_v2):
+            return ChainVerificationResponse(
+                valid=False,
+                total_entries=len(entries),
+                head_hash=entries[-1].entry_hash,
+                corrupted_entry_id=entry.id,
+                legacy_entries=_legacy_count(entries),
+            )
+        seen_v2 = seen_v2 or entry.hash_version == LEDGER_HASH_VERSION
+        expected_prev = entry.entry_hash
+    return ChainVerificationResponse(
+        valid=True,
+        total_entries=len(entries),
+        head_hash=expected_prev,
+        corrupted_entry_id=None,
+        legacy_entries=_legacy_count(entries),
+    )
 
 
 def _insert_values(

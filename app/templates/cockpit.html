@@ -98,6 +98,10 @@
         <p class="verdict__idle">Run a verification to recompute every SHA-256 link.</p>
       </div>
       <div class="verdict" id="proof-result" aria-live="polite" hidden></div>
+      <div class="bundle-export">
+        <button class="btn" type="button" id="export-bundle">Export evidence bundle</button>
+        <p class="bundle-export__status" id="bundle-status" aria-live="polite">Offline-verifiable .zip: ledger chain, OCSF events and Ed25519 signed tree heads.</p>
+      </div>
       <h3 class="subsection-title">Signed checkpoints</h3>
       <ol class="checkpoints" id="checkpoints">
         <li class="empty">Loading checkpoints</li>
@@ -135,6 +139,47 @@
       <ul class="approvals" id="approvals">
         <li class="empty">Requires the admin X-API-Key</li>
       </ul>
+    </section>
+
+    <section class="panel panel--replay" aria-labelledby="replay-heading">
+      <header class="panel__head">
+        <h2 class="section-title" id="replay-heading">Shadow policy replay</h2>
+        <p class="panel__meta">Dry run against historical ledger entries; nothing is activated</p>
+      </header>
+      <form class="replay-form" id="replay-form" aria-label="Shadow policy replay">
+        <label class="replay-form__label" for="replay-policy">Candidate policy (YAML)</label>
+        <textarea class="replay-form__policy" id="replay-policy" name="replay-policy" rows="10"
+                  spellcheck="false" required placeholder="default_action: deny&#10;rules:&#10;  - agent_id: &quot;research-*&quot;&#10;    server_name: &quot;files-mcp&quot;&#10;    allow_tools: [&quot;read_*&quot;]"></textarea>
+        <div class="replay-form__filters">
+          <label for="replay-agent">Agent</label>
+          <input id="replay-agent" name="replay-agent" type="text" maxlength="256" placeholder="any">
+          <label for="replay-server">Server</label>
+          <input id="replay-server" name="replay-server" type="text" maxlength="256" placeholder="any">
+          <label for="replay-limit">Newest</label>
+          <input id="replay-limit" name="replay-limit" type="number" min="1" max="10000" step="1" value="1000" inputmode="numeric">
+          <button class="btn btn--primary" type="submit" id="replay-run">Run shadow replay</button>
+        </div>
+      </form>
+      <div class="verdict" id="replay-result" aria-live="polite">
+        <p class="verdict__idle">Requires the admin X-API-Key. Paste a candidate policy to preview its impact before switching monitor to enforce.</p>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">#</th>
+              <th scope="col">Time (UTC)</th>
+              <th scope="col">Agent / tool</th>
+              <th scope="col">Historical</th>
+              <th scope="col">Simulated</th>
+              <th scope="col">Change</th>
+            </tr>
+          </thead>
+          <tbody id="replay-body">
+            <tr><td colspan="6" class="empty">No replay run yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
     </section>
   </main>
 

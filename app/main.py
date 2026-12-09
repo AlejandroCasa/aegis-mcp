@@ -4,6 +4,7 @@ import logging
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import (
@@ -38,12 +39,14 @@ from app.auth import (
 )
 from app.cockpit import STATIC_DIR, cockpit_response
 from app.config import settings
+from app.evidence import BUNDLE_FILENAME, ZIP_MEDIA_TYPE, build_evidence_bundle
 from app.firewall import MCPFirewall
 from app.jsonrpc import MAX_REQUEST_BYTES, JsonRpcGateway
 from app.merkle import SignedTreeHead
 from app.metrics import metrics_registry
 from app.ocsf import NDJSON_MEDIA_TYPE, ocsf_lines
-from app.policy import build_policy_engine
+from app.policy import PolicyLoadError, build_policy_engine
+from app.replay import parse_candidate, replay_policy, select_entries
 from app.schemas import (
     ApprovalResolution,
     ApprovalStatus,
@@ -55,6 +58,8 @@ from app.schemas import (
     MCPInspectionResponse,
     MCPToolCallRequest,
     PolicyDocument,
+    PolicyReplayReport,
+    PolicyReplayRequest,
     PolicyStatus,
     RateLimitStats,
     SessionTaintStatus,
@@ -417,6 +422,47 @@ def export_ocsf(agent_id: str | None = None) -> StreamingResponse:
 
 
 @app.get(
+    "/api/v1/audit/export/bundle",
+    dependencies=[Depends(authenticate)],
+    tags=["Audit Ledger"],
+    response_class=Response,
+    responses={
+        200: {
+            "content": {ZIP_MEDIA_TYPE: {}},
+            "description": (
+                "Offline-verifiable evidence bundle: manifest, ledger chain, "
+                "OCSF events and Ed25519 Signed Tree Heads."
+            ),
+        }
+    },
+)
+def export_evidence_bundle(agent_id: str | None = None) -> Response:
+    """Export a deterministic ``.zip`` compliance evidence bundle.
+
+    The bundle always carries the full ledger chain (so hashes and Merkle
+    roots stay verifiable); ``agent_id`` only narrows the OCSF events. Verify
+    it offline with ``python -m scripts.verify_ledger --bundle <zip>``.
+    """
+    entries = firewall.list_audit_entries()
+    payload = build_evidence_bundle(
+        entries,
+        firewall.ledger.list_checkpoints(),
+        chain_verification=firewall.verify_chain(),
+        policy_status=_policy_status(),
+        exported_at=datetime.now(UTC).isoformat(),
+        agent_id=agent_id,
+    )
+    return Response(
+        content=payload,
+        media_type=ZIP_MEDIA_TYPE,
+        headers={
+            "Content-Disposition": f'attachment; filename="{BUNDLE_FILENAME}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.get(
     "/api/v1/sessions/{session_id}/taint",
     response_model=SessionTaintStatus,
     dependencies=[Depends(authenticate)],
@@ -477,6 +523,11 @@ def replace_policies(document: PolicyDocument) -> PolicyDocument:
 )
 def get_policy_status() -> PolicyStatus:
     """Return the active policy version, mode, and fail-closed state."""
+    return _policy_status()
+
+
+def _policy_status() -> PolicyStatus:
+    """Snapshot of the active policy's operational state."""
     _, version, fail_closed = policy_engine.snapshot()
     return PolicyStatus(
         policy_version=version,
@@ -484,6 +535,31 @@ def get_policy_status() -> PolicyStatus:
         environment=settings.environment,
         fail_closed=fail_closed,
     )
+
+
+@app.post(
+    "/api/v1/policies/replay",
+    response_model=PolicyReplayReport,
+    dependencies=[Depends(require_admin_api_key)],
+    tags=["RBAC Policy"],
+    responses={400: {"description": "Candidate policy YAML is invalid."}},
+)
+def replay_candidate_policy(request: PolicyReplayRequest) -> PolicyReplayReport:
+    """Shadow-replay a candidate YAML policy against historical ledger entries.
+
+    Dry run only: the active policy, the ledger and the metrics are never
+    modified. Returns which entries would become blocked, require approval
+    or become allowed before the candidate is promoted to ``enforce``.
+    """
+    try:
+        candidate = parse_candidate(request.policy_yaml)
+    except PolicyLoadError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc)[:2000],
+        ) from exc
+    entries = select_entries(firewall.list_audit_entries(request.agent_id), request)
+    return replay_policy(candidate, entries, policy_engine.version)
 
 
 @app.get(

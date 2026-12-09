@@ -430,6 +430,71 @@ class PolicyStatus(BaseModel):
     )
 
 
+MAX_REPLAY_POLICY_CHARS = 1_048_576
+"""Upper bound on a candidate policy (mirrors ``policy.MAX_POLICY_FILE_BYTES``)."""
+MAX_REPLAY_ENTRIES = 10_000
+"""Most recent ledger entries a single shadow replay may evaluate."""
+ReplayChange = Literal["newly_blocked", "newly_require_approval", "newly_allowed"]
+ReplayFilter = Annotated[str, StringConstraints(min_length=1, max_length=256)]
+
+
+class PolicyReplayRequest(BaseModel):
+    """Candidate YAML policy plus filters for a side-effect-free shadow replay."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    policy_yaml: str = Field(
+        ...,
+        max_length=MAX_REPLAY_POLICY_CHARS,
+        description="Candidate RBAC policy as YAML (never activated).",
+    )
+    limit: int = Field(
+        default=1000,
+        ge=1,
+        le=MAX_REPLAY_ENTRIES,
+        description="Replay at most the newest ``limit`` matching entries.",
+    )
+    agent_id: ReplayFilter | None = Field(default=None)
+    server_name: ReplayFilter | None = Field(default=None)
+    environment: ReplayFilter | None = Field(default=None)
+
+
+class PolicyReplayImpact(BaseModel):
+    """One historical entry whose outcome would change under the candidate."""
+
+    entry_id: int
+    timestamp: str
+    agent_id: str
+    server_name: str
+    tool_name: str
+    environment: str
+    historical_decision: Decision
+    historical_would_block: bool
+    simulated_action: PolicyAction
+    would_change_to_block: bool
+    change: ReplayChange
+    reason: str
+
+
+class PolicyReplayReport(BaseModel):
+    """Dry-run impact of a candidate policy against historical ledger entries."""
+
+    policy_version: str = Field(..., description="JCS SHA-256 of the candidate.")
+    active_policy_version: str = Field(
+        ..., description="Version of the active (unchanged) policy."
+    )
+    total_entries: int = Field(..., ge=0)
+    unchanged_count: int = Field(..., ge=0)
+    newly_blocked_count: int = Field(..., ge=0)
+    newly_require_approval_count: int = Field(..., ge=0)
+    newly_allowed_count: int = Field(..., ge=0)
+    impacted_entries: list[PolicyReplayImpact] = Field(default_factory=list)
+    impacted_truncated: bool = Field(
+        default=False,
+        description="True when more entries changed than ``impacted_entries`` lists.",
+    )
+
+
 class ToolTaintRule(BaseModel):
     """Declarative toxic-flow taint classification for matching tools.
 
