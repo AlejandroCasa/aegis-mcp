@@ -1,6 +1,7 @@
 """Tests for the reproducible latency benchmark and its CI p99 gate."""
 
 import json
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -133,16 +134,17 @@ def test_gate_uses_worst_inspect_scenario_and_ignores_asgi() -> None:
         _stats("inspect", "dlp_heavy", 4.0),
         _stats("asgi", "POST /api/v1/mcp/inspect", 500.0),
     ]
-    gate = bench.check_gate(results, max_p99_ms=5.0, enforced=True)
+    gate = bench.check_gate(results, max_ms=5.0, enforced=True)
     assert gate.passed
+    assert gate.gate_percentile == 99
     assert (gate.worst_scenario, gate.observed_p99_ms) == ("dlp_heavy", 4.0)
-    failing = bench.check_gate(results, max_p99_ms=3.0, enforced=True)
+    failing = bench.check_gate(results, max_ms=3.0, enforced=True)
     assert not failing.passed
 
 
 def test_gate_without_inspect_results_passes() -> None:
     """An empty inspect suite reports 0 ms and passes."""
-    gate = bench.check_gate([], max_p99_ms=1.0, enforced=False)
+    gate = bench.check_gate([], max_ms=1.0, enforced=False)
     assert gate.passed
     assert gate.worst_scenario == ""
 
@@ -150,7 +152,7 @@ def test_gate_without_inspect_results_passes() -> None:
 def test_markdown_table_lists_every_scenario_and_verdict() -> None:
     """The Markdown summary has one row per scenario plus the verdict."""
     results = [_stats("inspect", "benign", 1.0), _stats("asgi", "POST /x", 2.0)]
-    gate = bench.check_gate(results, max_p99_ms=0.5, enforced=False)
+    gate = bench.check_gate(results, max_ms=0.5, enforced=False)
     table = bench.format_markdown(results, gate)
     assert "| inspect | benign | 10 |" in table
     assert "| asgi | POST /x | 10 |" in table
@@ -214,9 +216,171 @@ def test_cli_regression_is_report_only_without_flag(
 def test_cli_defaults_and_argument_validation() -> None:
     """Defaults match the documented budget; invalid counts are rejected."""
     args = bench.build_parser().parse_args([])
-    assert (args.iterations, args.warmup, args.max_p99_ms) == (500, 50, 10.0)
+    assert (args.iterations, args.warmup, args.max_ms) == (500, 50, 10.0)
+    assert args.gate_percentile == 99
     assert not args.fail_on_regression
     with pytest.raises(SystemExit):
         bench.build_parser().parse_args(["--iterations", "0"])
     with pytest.raises(SystemExit):
         bench.build_parser().parse_args(["--warmup", "-1"])
+
+
+# ---------------------------------------------------------------------------
+# p95 / p99 gate selection
+# ---------------------------------------------------------------------------
+
+
+def _tail_stats(scenario: str, p95: float, p99: float) -> bench.LatencyStats:
+    return bench.LatencyStats("inspect", scenario, 100, 1.0, p95, p99, p99, 50.0)
+
+
+def test_gate_p95_passes_despite_p99_spike_and_reports_p99() -> None:
+    """A single shared-runner p99 spike fails p99 gating but not p95 gating."""
+    results = [_tail_stats("benign", 2.0, 3.0), _tail_stats("dlp_heavy", 2.66, 42.0)]
+    p95 = bench.check_gate(results, max_ms=10.0, enforced=True, gate_percentile=95)
+    assert p95.passed and p95.gate_percentile == 95
+    assert (p95.worst_scenario, p95.observed_ms) == ("dlp_heavy", 2.66)
+    assert p95.observed_p99_ms == 42.0
+    p99 = bench.check_gate(results, max_ms=10.0, enforced=True, gate_percentile=99)
+    assert not p99.passed
+    assert p99.observed_ms == p99.observed_p99_ms == 42.0
+
+
+def test_gate_p95_reports_worst_p99_across_scenarios() -> None:
+    """observed_p99_ms is the worst inspect p99, even from another scenario."""
+    results = [_tail_stats("benign", 5.0, 6.0), _tail_stats("blocked", 1.0, 9.0)]
+    gate = bench.check_gate(results, max_ms=4.0, enforced=False, gate_percentile=95)
+    assert not gate.passed
+    assert (gate.worst_scenario, gate.observed_ms) == ("benign", 5.0)
+    assert gate.observed_p99_ms == 9.0
+
+
+def test_gate_rejects_unsupported_percentile() -> None:
+    """Only p95 and p99 can be gated."""
+    with pytest.raises(ValueError, match="gate_percentile"):
+        bench.check_gate([], max_ms=1.0, enforced=False, gate_percentile=50)
+
+
+@pytest.mark.parametrize(
+    ("percentile_", "note"), [(95, "reported, not gated"), (99, "gated")]
+)
+def test_markdown_names_gated_percentile_and_p99(percentile_: int, note: str) -> None:
+    """The verdict line states the gated percentile and the observed p99."""
+    results = [_tail_stats("benign", 2.5, 7.25)]
+    gate = bench.check_gate(results, 10.0, True, gate_percentile=percentile_)
+    verdict = bench.format_markdown(results, gate).splitlines()[-1]
+    assert f"p{percentile_} <= 10.0 ms: PASS" in verdict
+    assert "worst inspect p99 = 7.250 ms" in verdict
+    assert note in verdict
+
+
+def test_cli_gate_percentile_choices() -> None:
+    """``--gate-percentile`` accepts 95/99; ``--max-p99-ms`` stays an alias."""
+    parser = bench.build_parser()
+    args = parser.parse_args(["--gate-percentile", "95", "--max-p99-ms", "7.5"])
+    assert (args.gate_percentile, args.max_ms) == (95, 7.5)
+    assert parser.parse_args(["--max-ms", "3"]).max_ms == 3.0
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--gate-percentile", "50"])
+
+
+def test_cli_gate_p95_reports_all_percentiles(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Gating p95 still emits p50/p95/p99/max in JSON and Markdown."""
+    argv = ["--iterations", "3", "--warmup", "0", "--skip-asgi"]
+    argv += ["--gate-percentile", "95", "--max-ms", "0", "--fail-on-regression"]
+    assert bench.main(argv) == 1
+    captured = capsys.readouterr()
+    assert "Latency regression: inspect p95" in captured.err
+    report = _parse_json(captured.out)
+    assert report["config"] == {"iterations": 3, "warmup": 0, "ledger": "sqlite-wal"}
+    gate = report["gate"]
+    assert isinstance(gate, dict)
+    assert gate["gate_percentile"] == 95 and not gate["passed"]
+    assert {"observed_ms", "observed_p99_ms", "max_ms"} <= set(gate)
+    results = report["results"]
+    assert isinstance(results, list)
+    for row in results:
+        assert {"p50_ms", "p95_ms", "p99_ms", "max_ms"} <= set(row)
+    assert "| p50 (ms) | p95 (ms) | p99 (ms) | max (ms) |" in captured.out
+    assert "worst inspect p99 =" in captured.out
+
+
+# ---------------------------------------------------------------------------
+# tmpfs (/dev/shm) ledger placement
+# ---------------------------------------------------------------------------
+
+
+def test_select_temp_root_prefers_writable_tmpfs_on_linux(tmp_path: Path) -> None:
+    """A writable directory is chosen on Linux."""
+    assert bench.select_temp_root(tmp_path, system="linux") == tmp_path
+
+
+@pytest.mark.parametrize("system", ["darwin", "win32", "cygwin"])
+def test_select_temp_root_ignores_non_linux(tmp_path: Path, system: str) -> None:
+    """Non-Linux platforms always use the default temporary directory."""
+    assert bench.select_temp_root(tmp_path, system=system) is None
+
+
+def test_select_temp_root_falls_back_when_missing(tmp_path: Path) -> None:
+    """A missing (or non-directory) candidate falls back to the default."""
+    assert bench.select_temp_root(tmp_path / "absent", system="linux") is None
+    regular = tmp_path / "file"
+    regular.write_text("x", encoding="utf-8")
+    assert bench.select_temp_root(regular, system="linux") is None
+
+
+def test_select_temp_root_falls_back_when_not_writable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read-only candidate falls back to the default."""
+    monkeypatch.setattr("scripts.benchmark_latency.os.access", lambda *_a: False)
+    assert bench.select_temp_root(tmp_path, system="linux") is None
+
+
+def test_select_temp_root_defaults_to_dev_shm() -> None:
+    """The default candidate is /dev/shm and is used on Linux when present."""
+    assert Path("/dev/shm") == bench.TMPFS_ROOT
+    expected = bench.select_temp_root(bench.TMPFS_ROOT)
+    assert bench.select_temp_root() == expected
+
+
+def test_ledger_directory_uses_selected_root(tmp_path: Path) -> None:
+    """The private ledger directory is created under the tmpfs root."""
+    with bench.ledger_directory(tmp_path) as ledger:
+        assert ledger.parent == tmp_path and ledger.is_dir()
+        assert ledger.name.startswith("aegis-latency-")
+    assert not ledger.exists()
+
+
+def test_ledger_directory_falls_back_on_os_error(tmp_path: Path) -> None:
+    """An unusable root (e.g. full or vanished /dev/shm) falls back cleanly."""
+    with bench.ledger_directory(tmp_path / "vanished") as ledger:
+        assert ledger.is_dir()
+        assert ledger.parent == Path(tempfile.gettempdir())
+    assert not ledger.exists()
+
+
+def test_bench_firewall_places_ledger_on_selected_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """bench_firewall writes its WAL ledger under the selected tmpfs root."""
+    monkeypatch.setattr(bench, "select_temp_root", lambda: tmp_path)
+    with bench.bench_firewall() as firewall:
+        firewall.inspect(bench.build_request("benign"))
+        assert list(tmp_path.glob("aegis-latency-*/bench_audit.db"))
+    assert not list(tmp_path.glob("aegis-latency-*"))
+
+
+@pytest.mark.parametrize(
+    ("root", "tmpfs"), [(Path("/dev/shm"), "true"), (None, "false")]
+)
+def test_environment_reports_ledger_placement(
+    monkeypatch: pytest.MonkeyPatch, root: Path | None, tmpfs: str
+) -> None:
+    """The JSON environment records where the ledger lives."""
+    monkeypatch.setattr(bench, "select_temp_root", lambda: root)
+    env = bench.environment_info()
+    assert env["tmpfs"] == tmpfs
+    assert env["temp_root"] == str(root or tempfile.gettempdir())

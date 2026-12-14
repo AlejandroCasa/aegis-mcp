@@ -3,7 +3,7 @@
   "name": "io.github.AlejandroCasa/aegis-mcp",
   "title": "Aegis-MCP",
   "description": "Zero-Trust MCP firewall, DLP redactor, tool-poisoning scanner, and SHA-256/Ed25519 audit ledger.",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "repository": {
     "url": "https://github.com/AlejandroCasa/aegis-mcp",
     "source": "github"
@@ -11,7 +11,7 @@
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/alejandrocasa/aegis-mcp:0.2.0",
+      "identifier": "ghcr.io/alejandrocasa/aegis-mcp:1.0.0",
       "transport": {
         "type": "stdio"
       },
@@ -29,6 +29,39 @@
           "value": "app.mcp_server"
         }
       ],
+      "environmentVariables": [
+        {
+          "name": "AEGIS_ENVIRONMENT",
+          "description": "Deployment environment (dev, staging, prod). In prod, startup fails closed without a policy file.",
+          "default": "dev",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "AEGIS_POLICY_MODE",
+          "description": "Enforcement mode: enforce blocks violations, monitor audits would_block without blocking.",
+          "default": "enforce",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "AEGIS_ENABLE_DLP_REDACTION",
+          "description": "Enable deterministic PII and secret redaction.",
+          "default": "true",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    },
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "aegis-mcp-gateway",
+      "version": "1.0.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
       "environmentVariables": [
         {
           "name": "AEGIS_ENVIRONMENT",

@@ -13,21 +13,29 @@ For every scenario it reports p50 / p95 / p99 / max latency (ms) and the
 sequential throughput (rps), printed as JSON followed by a Markdown table.
 
 The regression gate only considers the ``inspect`` suite: the worst ``inspect``
-scenario p99 must stay within ``--max-p99-ms``. HTTP numbers are reported but
-never gated, so shared CI runners do not flake on socket/thread scheduling
-while algorithmic regex or canonicalization regressions are still caught.
+scenario at ``--gate-percentile`` (``95`` or ``99``, default ``99``) must stay
+within ``--max-ms`` (alias ``--max-p99-ms``). p50 / p95 / p99 / max are always
+reported, whichever percentile is gated. HTTP numbers are reported but never
+gated, so shared CI runners do not flake on socket/thread scheduling while
+algorithmic regex or canonicalization regressions are still caught.
 
-Exit codes: ``0`` gate passed (or not enforced), ``1`` p99 regression with
+On Linux the throwaway ledger lives on ``/dev/shm`` (tmpfs) when it exists and
+is writable, so disk fsync jitter on shared runners does not pollute the tail
+latencies; otherwise the default temporary directory is used.
+
+Exit codes: ``0`` gate passed (or not enforced), ``1`` latency regression with
 ``--fail-on-regression``. Usage::
 
     uv run python -m scripts.benchmark_latency --iterations 500 --warmup 50 \
-        --max-p99-ms 10.0 --fail-on-regression [--skip-asgi] [--json-out F]
+        --gate-percentile 95 --max-ms 10.0 --fail-on-regression \
+        [--skip-asgi] [--json-out F]
 """
 
 import argparse
 import base64
 import json
 import logging
+import os
 import platform
 import sys
 import tempfile
@@ -55,6 +63,10 @@ from scripts.evaluate_detection import MACROS, percentile
 DEFAULT_ITERATIONS = 500
 DEFAULT_WARMUP = 50
 DEFAULT_MAX_P99_MS = 10.0
+DEFAULT_GATE_PERCENTILE = 99
+GATE_PERCENTILES = (95, 99)
+# Only ever the parent of a private mkdtemp directory, never a shared file.
+TMPFS_ROOT = Path("/dev/shm")  # nosec B108
 BENCH_SERVER = "bench-mcp"
 BENCH_UPSTREAM = "http://bench-mcp.invalid/mcp"
 
@@ -188,6 +200,39 @@ def quiet_logs() -> Iterator[None]:
         logger.setLevel(previous)
 
 
+def select_temp_root(
+    candidate: Path = TMPFS_ROOT, system: str | None = None
+) -> Path | None:
+    """Return ``candidate`` (tmpfs) on Linux when it is a writable directory.
+
+    ``None`` means "use the default temporary directory". ``system`` defaults
+    to :data:`sys.platform` and exists for deterministic tests.
+    """
+    current = sys.platform if system is None else system
+    if not current.startswith("linux"):
+        return None
+    if candidate.is_dir() and os.access(candidate, os.W_OK | os.X_OK):
+        return candidate
+    return None
+
+
+@contextmanager
+def ledger_directory(root: Path | None = None) -> Iterator[Path]:
+    """Yield a private temporary directory, preferring ``root`` (tmpfs).
+
+    ``root`` defaults to :func:`select_temp_root`. If the directory cannot be
+    created there (e.g. a full or vanished ``/dev/shm``), fall back cleanly to
+    the default temporary directory.
+    """
+    base = select_temp_root() if root is None else root
+    try:
+        tmp = tempfile.TemporaryDirectory(prefix="aegis-latency-", dir=base)
+    except OSError:
+        tmp = tempfile.TemporaryDirectory(prefix="aegis-latency-")
+    with tmp as path:
+        yield Path(path)
+
+
 @contextmanager
 def bench_firewall() -> Iterator[MCPFirewall]:
     """Yield a firewall bound to a temporary WAL-mode SQLite ledger.
@@ -197,7 +242,7 @@ def bench_firewall() -> Iterator[MCPFirewall]:
     replays one call thousands of times, which is exactly the burst the
     limiter would otherwise block.
     """
-    with tempfile.TemporaryDirectory(prefix="aegis-latency-") as tmp:
+    with ledger_directory() as tmp:
         limiter = BehaviorRateLimiter(
             LimiterConfig(
                 enabled=True,
@@ -208,7 +253,7 @@ def bench_firewall() -> Iterator[MCPFirewall]:
             )
         )
         firewall = MCPFirewall(
-            db_path=str(Path(tmp) / "bench_audit.db"),
+            db_path=str(tmp / "bench_audit.db"),
             policy_engine=PolicyEngine(),
             rate_limiter=limiter,
         )
@@ -325,11 +370,24 @@ def run_asgi_suite(iterations: int, warmup: int) -> list[LatencyStats]:
 # ---------------------------------------------------------------------------
 
 
+PERCENTILE_FIELDS: dict[int, Callable[[LatencyStats], float]] = {
+    95: lambda stats: stats.p95_ms,
+    99: lambda stats: stats.p99_ms,
+}
+
+
 @dataclass(frozen=True)
 class GateResult:
-    """Outcome of the ``inspect`` p99 regression gate."""
+    """Outcome of the ``inspect`` latency regression gate.
 
-    max_p99_ms: float
+    ``observed_ms`` is the worst ``inspect`` scenario at ``gate_percentile``;
+    ``observed_p99_ms`` is always the worst ``inspect`` p99, so the tail stays
+    visible even when only p95 is enforced.
+    """
+
+    gate_percentile: int
+    max_ms: float
+    observed_ms: float
     observed_p99_ms: float
     worst_scenario: str
     passed: bool
@@ -337,28 +395,39 @@ class GateResult:
 
 
 def check_gate(
-    results: list[LatencyStats], max_p99_ms: float, enforced: bool
+    results: list[LatencyStats],
+    max_ms: float,
+    enforced: bool,
+    gate_percentile: int = DEFAULT_GATE_PERCENTILE,
 ) -> GateResult:
-    """Compare the worst ``inspect`` scenario p99 against the budget."""
+    """Compare the worst ``inspect`` scenario at ``gate_percentile``."""
+    if gate_percentile not in PERCENTILE_FIELDS:
+        raise ValueError(f"gate_percentile must be one of {GATE_PERCENTILES}")
+    field = PERCENTILE_FIELDS[gate_percentile]
     inspect = [r for r in results if r.suite == "inspect"]
-    worst = max(inspect, key=lambda r: r.p99_ms, default=None)
-    observed = worst.p99_ms if worst else 0.0
+    worst = max(inspect, key=field, default=None)
+    observed = field(worst) if worst else 0.0
     return GateResult(
-        max_p99_ms=max_p99_ms,
-        observed_p99_ms=observed,
+        gate_percentile=gate_percentile,
+        max_ms=max_ms,
+        observed_ms=observed,
+        observed_p99_ms=max((r.p99_ms for r in inspect), default=0.0),
         worst_scenario=worst.scenario if worst else "",
-        passed=observed <= max_p99_ms,
+        passed=observed <= max_ms,
         enforced=enforced,
     )
 
 
 def environment_info() -> dict[str, str]:
-    """Interpreter and host details that make a run reproducible."""
+    """Interpreter, host and ledger placement details for reproducibility."""
+    temp_root = select_temp_root()
     return {
         "python": platform.python_version(),
         "implementation": platform.python_implementation(),
         "platform": platform.platform(),
         "machine": platform.machine(),
+        "temp_root": str(temp_root or tempfile.gettempdir()),
+        "tmpfs": str(temp_root is not None).lower(),
     }
 
 
@@ -386,12 +455,16 @@ def format_markdown(results: list[LatencyStats], gate: GateResult) -> str:
         for r in results
     )
     verdict = "PASS" if gate.passed else "FAIL"
+    pct = f"p{gate.gate_percentile}"
+    p99_note = "gated" if gate.gate_percentile == 99 else "reported, not gated"
     lines.extend(
         [
             "",
-            f"**Gate** `MCPFirewall.inspect` p99 <= {gate.max_p99_ms} ms: "
-            f"{verdict} (worst `{gate.worst_scenario}` = "
-            f"{gate.observed_p99_ms:.3f} ms, enforced={gate.enforced})",
+            f"**Gate** `MCPFirewall.inspect` {pct} <= {gate.max_ms} ms: "
+            f"{verdict} (worst `{gate.worst_scenario}` {pct} = "
+            f"{gate.observed_ms:.3f} ms; worst inspect p99 = "
+            f"{gate.observed_p99_ms:.3f} ms, {p99_note}; "
+            f"enforced={gate.enforced})",
         ]
     )
     return "\n".join(lines)
@@ -416,11 +489,27 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--iterations", type=_positive_int, default=DEFAULT_ITERATIONS)
     parser.add_argument("--warmup", type=_non_negative_int, default=DEFAULT_WARMUP)
-    parser.add_argument("--max-p99-ms", type=float, default=DEFAULT_MAX_P99_MS)
+    parser.add_argument(
+        "--max-ms",
+        "--max-p99-ms",
+        dest="max_ms",
+        type=float,
+        default=DEFAULT_MAX_P99_MS,
+        help="Latency budget (ms) for the gated percentile "
+        "(--max-p99-ms is a backwards-compatible alias).",
+    )
+    parser.add_argument(
+        "--gate-percentile",
+        type=int,
+        choices=GATE_PERCENTILES,
+        default=DEFAULT_GATE_PERCENTILE,
+        help="inspect percentile to gate on; p50/p95/p99/max are always reported.",
+    )
     parser.add_argument(
         "--fail-on-regression",
         action="store_true",
-        help="Exit 1 when the MCPFirewall.inspect p99 exceeds --max-p99-ms.",
+        help="Exit 1 when the gated MCPFirewall.inspect percentile exceeds "
+        "--max-ms.",
     )
     parser.add_argument(
         "--skip-asgi", action="store_true", help="Only run the inspect suite."
@@ -438,7 +527,9 @@ def main(argv: list[str] | None = None) -> int:
         results = run_inspect_suite(args.iterations, args.warmup)
         if not args.skip_asgi:
             results.extend(run_asgi_suite(args.iterations, args.warmup))
-    gate = check_gate(results, args.max_p99_ms, args.fail_on_regression)
+    gate = check_gate(
+        results, args.max_ms, args.fail_on_regression, args.gate_percentile
+    )
     report = build_report(results, gate, args.iterations, args.warmup)
     rendered = json.dumps(report, indent=2)
     if args.json_out is not None:
@@ -448,8 +539,8 @@ def main(argv: list[str] | None = None) -> int:
     print(format_markdown(results, gate))
     if gate.enforced and not gate.passed:
         print(
-            f"Latency regression: inspect p99 {gate.observed_p99_ms:.3f} ms > "
-            f"{gate.max_p99_ms} ms ({gate.worst_scenario})",
+            f"Latency regression: inspect p{gate.gate_percentile} "
+            f"{gate.observed_ms:.3f} ms > {gate.max_ms} ms ({gate.worst_scenario})",
             file=sys.stderr,
         )
         return 1

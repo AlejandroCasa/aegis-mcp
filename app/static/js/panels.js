@@ -292,6 +292,79 @@ export function renderApprovals(list, approvals) {
   replaceChildren(list, ordered.map(approvalItem));
 }
 
+const CHANGE_LABELS = {
+  newly_blocked: ["newly blocked", "blocked"],
+  newly_require_approval: ["needs approval", "pending"],
+  newly_allowed: ["newly allowed", "allowed"],
+};
+
+export function renderReplaySummary(root, report) {
+  const changed =
+    report.newly_blocked_count + report.newly_require_approval_count + report.newly_allowed_count;
+  root.hidden = false;
+  root.dataset.tone = report.newly_blocked_count > 0 ? "fail" : "ok";
+  replaceChildren(root, [
+    el("p", {
+      className: "verdict__title",
+      text: changed
+        ? `${formatCount(changed)} of ${formatCount(report.total_entries)} entries would change`
+        : `No impact on ${formatCount(report.total_entries)} replayed entries`,
+    }),
+    facts([
+      ["Total replayed", formatCount(report.total_entries)],
+      ["Unchanged", formatCount(report.unchanged_count)],
+      ["Newly blocked", formatCount(report.newly_blocked_count)],
+      ["Newly require approval", formatCount(report.newly_require_approval_count)],
+      ["Newly allowed", formatCount(report.newly_allowed_count)],
+      ["Candidate version", report.policy_version, true],
+      ["Active version", report.active_policy_version, true],
+    ]),
+    report.impacted_truncated
+      ? el("p", { className: "muted", text: `Showing the first ${report.impacted_entries.length} impacted entries.` })
+      : null,
+  ]);
+}
+
+function replayRow(item) {
+  const [label, tone] = CHANGE_LABELS[item.change] || [item.change, "monitor"];
+  return el("tr", {}, [
+    el("td", { className: "mono", text: item.entry_id }),
+    el("td", { className: "mono", text: formatTime(item.timestamp) }),
+    el("td", {}, [
+      el("div", { className: "stack" }, [
+        el("strong", { text: item.tool_name }),
+        el("span", {
+          className: "muted",
+          text: `${item.agent_id} @ ${item.server_name} / ${item.environment}`,
+        }),
+      ]),
+    ]),
+    el("td", {}, [
+      el("div", { className: "stack" }, [
+        badge(item.historical_decision),
+        item.historical_would_block && item.historical_decision !== "BLOCKED"
+          ? badge("would block", "monitor")
+          : null,
+      ]),
+    ]),
+    el("td", { className: "mono", text: item.simulated_action }),
+    el("td", {}, [
+      el("div", { className: "stack" }, [
+        badge(label, tone),
+        el("span", { className: "muted", text: item.reason }),
+      ]),
+    ]),
+  ]);
+}
+
+export function renderReplayEntries(body, report) {
+  if (!report.impacted_entries.length) {
+    replaceChildren(body, [emptyRow(6, "The candidate policy changes no replayed decision.")]);
+    return;
+  }
+  replaceChildren(body, report.impacted_entries.map(replayRow));
+}
+
 export function renderLocked(target, message, isTable, colspan = 1) {
   replaceChildren(target, [isTable ? emptyRow(colspan, message) : emptyItem(message)]);
 }

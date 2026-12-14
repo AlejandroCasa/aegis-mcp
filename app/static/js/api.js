@@ -37,12 +37,31 @@ function detailOf(payload) {
   return payload && typeof payload.detail === "string" ? payload.detail : "";
 }
 
-export async function apiFetch(path, { method = "GET", body } = {}) {
-  const headers = { Accept: "application/json" };
+function authHeaders(accept) {
+  const headers = { Accept: accept };
   const key = getApiKey();
   if (key) {
     headers["X-API-Key"] = key;
   }
+  return headers;
+}
+
+export async function apiFetchBlob(path) {
+  const response = await fetch(path, {
+    method: "GET",
+    headers: authHeaders("application/zip, application/json"),
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null);
+    throw new ApiError(response.status, detailOf(payload));
+  }
+  return response.blob();
+}
+
+export async function apiFetch(path, { method = "GET", body } = {}) {
+  const headers = authHeaders("application/json");
   const init = { method, headers, credentials: "same-origin", cache: "no-store" };
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -74,4 +93,7 @@ export const endpoints = Object.freeze({
       method: "POST",
       body: { status, reason },
     }),
+  evidenceBundle: () => apiFetchBlob("/api/v1/audit/export/bundle"),
+  replayPolicy: (request) =>
+    apiFetch("/api/v1/policies/replay", { method: "POST", body: request }),
 });

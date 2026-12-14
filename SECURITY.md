@@ -10,8 +10,9 @@ The full STRIDE threat model, residual risk register and regulatory control matr
 
 | Version | Supported | Notes |
 | :--- | :---: | :--- |
-| `0.2.x` | ✅ | Current release line. Receives security fixes as patch releases. |
-| `< 0.2.0` | ❌ | Unsupported. Upgrade to the latest `0.2.x` (ledger v1 → v2 migration is additive and preserves existing evidence). |
+| `1.0.x` | ✅ | Current GA release line (Maintenance Mode). Receives security fixes, dependency updates and bug fixes as patch releases. |
+| `0.2.x` | ❌ | Superseded by `1.0.0`. Upgrade to the latest `1.0.x`. |
+| `< 0.2.0` | ❌ | Unsupported. Upgrade to the latest `1.0.x` (ledger v1 → v2 migration is additive and preserves existing evidence). |
 | `main` (unreleased) | ⚠️ | Fixed on a best-effort basis before the next tag. Do not run untagged builds in production. |
 
 ---
@@ -27,7 +28,7 @@ Report privately through one of these channels:
 
 Include, where possible:
 
-- the affected version (`0.2.x` tag or commit SHA) and deployment mode (HTTP, Streamable HTTP `/mcp`, or `stdio` wrapper; `api_key` or `oauth` auth mode; `enforce` or `monitor` policy mode);
+- the affected version (`1.0.x` tag or commit SHA) and deployment mode (HTTP, Streamable HTTP `/mcp`, or `stdio` wrapper; `api_key` or `oauth` auth mode; `enforce` or `monitor` policy mode);
 - the affected component (for example `app/redactor.py` or `app/ledger.py`) and the trust boundary crossed (see [`docs/THREAT-MODEL.md` §2](docs/THREAT-MODEL.md#2-architecture--trust-boundaries));
 - a minimal reproduction: request payload, policy YAML and configuration (`AEGIS_*` variables, **with secrets removed**);
 - the impact you observed (firewall bypass, DLP leak, ledger tampering that goes undetected, authentication bypass, SSRF, DoS, ...).
@@ -90,10 +91,10 @@ We will not pursue or support legal action for good-faith research that follows 
 
 ## 4. Verifying Releases (Cosign & SLSA)
 
-Every `v*` release image at `ghcr.io/alejandrocasa/aegis-mcp` is signed keyless with Sigstore cosign, carries a CycloneDX SBOM attestation, and has SLSA Build L3 provenance from `slsa-framework/slsa-github-generator`. Always verify **by digest**, never by mutable tag. Resolve the digest of the tag first (for example with `crane digest ghcr.io/alejandrocasa/aegis-mcp:v0.2.0` or `docker buildx imagetools inspect`), then:
+Every `v*` release image at `ghcr.io/alejandrocasa/aegis-mcp` is signed keyless with Sigstore cosign, carries a CycloneDX SBOM attestation, and has SLSA Build L3 provenance from `slsa-framework/slsa-github-generator`. Always verify **by digest**, never by mutable tag. Resolve the digest of the tag first (for example with `crane digest ghcr.io/alejandrocasa/aegis-mcp:v1.0.0` or `docker buildx imagetools inspect`), then:
 
 ```bash
-TAG=v0.2.0
+TAG=v1.0.0
 REF=ghcr.io/alejandrocasa/aegis-mcp@sha256:<digest-of-the-tag>
 ISSUER=https://token.actions.githubusercontent.com
 IDENTITY="https://github.com/AlejandroCasa/aegis-mcp/.github/workflows/release.yml@refs/tags/${TAG}"

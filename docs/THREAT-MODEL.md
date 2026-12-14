@@ -1,8 +1,8 @@
-# Aegis-MCP v0.2.0 — STRIDE Threat Model & Regulatory Control Matrix
+# Aegis-MCP v1.0.0 — STRIDE Threat Model & Regulatory Control Matrix
 
 | Field | Value |
 | :--- | :--- |
-| System | Aegis-MCP gateway `0.2.0` (`pyproject.toml`, `deploy/helm/aegis-mcp/Chart.yaml`) |
+| System | Aegis-MCP gateway `1.0.0` (`pyproject.toml`, `deploy/helm/aegis-mcp/Chart.yaml`) |
 | Method | STRIDE per trust boundary, then a control matrix against external frameworks |
 | Last reviewed | 2026-11-27 |
 | Review trigger | Any new transport, trust boundary, persistence backend, or authentication mode; otherwise every minor release |
@@ -115,7 +115,7 @@ flowchart LR
 | C-RBAC | [`app/policy.py`](/app/policy.py) | Declarative per-agent / server / environment RBAC (`allow`, `deny`, `require_approval`). `policy_version` = SHA-256 of the RFC 8785 canonical document. In `prod`, a missing or invalid policy **fails closed** (`policy_fail_closed`). `monitor` shadow mode records `would_block`. |
 | C-ABAC | [`app/constraints.py`](/app/constraints.py) | Argument-level `tool_constraints`: realpath-canonicalized `path_allow`, `sql_mode: read_only`, `egress_allow` domain lists, `max_bytes`, `max_items`. Any violation blocks with risk `100`. |
 | C-PIN | [`app/toolguard.py`](/app/toolguard.py) | TOFU pinning of `initialize` / `tools` / `resources` / `prompts` definitions by JCS SHA-256 fingerprint. Drift (rug-pull) is sticky: the definition is hidden and calls get `tool_definition_drift`. Optional `AEGIS_TOOLGUARD_REQUIRE_APPROVAL`. |
-| C-POISON | [`app/poisoning.py`](/app/poisoning.py) | Scans definitions and server `instructions` for hidden instructions, invisible Unicode, context-siphoning parameters and cross-server shadowing. Findings at or above the block threshold hide the definition and block calls with `tool_poisoning`. Also available as a CLI: `scripts/scan_mcp_server.py`. |
+| C-POISON | [`app/poisoning.py`](/app/poisoning.py) | Scans definitions and server `instructions` for hidden instructions, invisible Unicode, context-siphoning parameters and cross-server shadowing. Findings at or above the block threshold hide the definition and block calls with `tool_poisoning`. Also available as a CLI: [`app/scan.py`](/app/scan.py) (`aegis-mcp-scan` console script; `scripts/scan_mcp_server.py` is a backwards-compatible alias). |
 | C-NORM | [`app/normalize.py`](/app/normalize.py) | Anti-evasion detection views: NFKC, zero-width/bidi stripping (CVE-2021-42574), tag-character reveal, homoglyph folding, percent/HTML decoding, and bounded recursive Base64/hex decoding. A match visible only after decoding adds `obfuscated_payload`. |
 | C-RULES | `app/firewall.py` | Deterministic threat rules: `prompt_injection`, `path_traversal`, `destructive_sql`, `command_injection`. They run on every detection view. |
 | C-DLP | [`app/redactor.py`](/app/redactor.py) | Checksum-validated DLP (Luhn, ISO 7064 mod-97 IBAN, DNI/NIE, JWT shape, entropy-gated secrets, sensitive keys). Optional HMAC-SHA256 referential placeholders (`AEGIS_DLP_HMAC_KEY`). Applied to arguments, replies, SSE events, logs, spans and webhooks. |
@@ -224,7 +224,7 @@ Risk ratings are *residual* (after the listed mitigations), on a Likelihood × I
 | R5 | Semantic tool poisoning and natural-language result steering within allowed tools. | M | Accept; combine with least-privilege RBAC and `require_approval` for sinks. |
 | R6 | No dual control on policy updates; no per-agent cap on pending approvals. | M | Mitigate operationally: GitOps-managed policy files and review. Candidate backlog item. |
 | R7 | Webhook payloads are unsigned. | M | Mitigate: mTLS or an authenticated receiver URL. Candidate backlog item. |
-| R8 | SQLite ledger is single-writer and single-replica (no HA) and has no retention policy. | M | Accept for `0.2.x`; tracked as `[persistence/postgres-ledger]` in `BACKLOG.md`. |
+| R8 | SQLite ledger is single-writer and single-replica (no HA) and has no retention policy. | M | Accept for `1.0.x`; tracked as the deferred post-1.0 item `[persistence/postgres-ledger]` in `BACKLOG.md` (built only on confirmed multi-replica demand). |
 | R9 | `monitor` (shadow) mode records but does not block. | L | Accept: by design for rollouts. Alert on `aegis_mcp_shadow_would_block_total`, and never run `prod` in `monitor` without an explicit risk acceptance. |
 
 ---

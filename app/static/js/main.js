@@ -12,9 +12,13 @@ import {
   renderMessageVerdict,
   renderPins,
   renderProofVerdict,
+  renderReplayEntries,
+  renderReplaySummary,
   renderSummary,
   summaryDetail,
 } from "./panels.js";
+
+const BUNDLE_FILENAME = "aegis-evidence-bundle.zip";
 
 const REFRESH_MS = 10000;
 const byId = (id) => document.getElementById(id);
@@ -145,6 +149,67 @@ async function checkProof(entryId) {
   renderProofVerdict(target, proof, local);
 }
 
+function saveBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function exportBundle(button) {
+  const status = byId("bundle-status");
+  button.disabled = true;
+  status.dataset.tone = "";
+  status.textContent = "Building evidence bundle";
+  try {
+    const blob = await endpoints.evidenceBundle();
+    saveBlob(blob, BUNDLE_FILENAME);
+    status.dataset.tone = "ok";
+    status.textContent = `Downloaded ${BUNDLE_FILENAME} (${blob.size.toLocaleString("en-US")} bytes). Verify offline with scripts/verify_ledger.py --bundle.`;
+  } catch (error) {
+    status.dataset.tone = "fail";
+    status.textContent = describe(error);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function optionalText(id) {
+  const value = byId(id).value.trim();
+  return value === "" ? undefined : value;
+}
+
+function replayRequest() {
+  const limit = Number.parseInt(byId("replay-limit").value, 10);
+  return {
+    policy_yaml: byId("replay-policy").value,
+    limit: Number.isInteger(limit) && limit > 0 ? limit : 1000,
+    agent_id: optionalText("replay-agent"),
+    server_name: optionalText("replay-server"),
+  };
+}
+
+async function runReplay() {
+  const button = byId("replay-run");
+  const target = byId("replay-result");
+  button.disabled = true;
+  renderMessageVerdict(target, "Replaying candidate policy against the ledger", "");
+  try {
+    const report = await endpoints.replayPolicy(replayRequest());
+    renderReplaySummary(target, report);
+    renderReplayEntries(byId("replay-body"), report);
+  } catch (error) {
+    renderMessageVerdict(target, describe(error));
+  } finally {
+    button.disabled = false;
+  }
+}
+
 async function approvePin(button) {
   const pin = state.pins[Number(button.dataset.pinIndex)];
   if (!pin) {
@@ -211,6 +276,13 @@ function bind() {
   byId("refresh").addEventListener("click", refresh);
   byId("auto-refresh").addEventListener("change", schedule);
   byId("verify-chain").addEventListener("click", (event) => verifyChain(event.currentTarget));
+  byId("export-bundle").addEventListener("click", (event) => exportBundle(event.currentTarget));
+  byId("replay-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (byId("replay-policy").value.trim() !== "") {
+      runReplay();
+    }
+  });
   byId("proof-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const value = Number.parseInt(byId("proof-id").value, 10);
