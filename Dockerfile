@@ -23,7 +23,7 @@ COPY app ./app
 # ==============================================================================
 # Stage 2: Runtime - Minimal non-root production image
 # ==============================================================================
-FROM python:3.12-slim AS runtime
+FROM python:3.13-slim AS runtime
 
 LABEL io.modelcontextprotocol.server.name="io.github.AlejandroCasa/aegis-mcp"
 
