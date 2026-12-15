@@ -72,7 +72,7 @@ jobs:
         run: uv run --no-sync python -m scripts.benchmark_latency --iterations 300 --gate-percentile 95 --max-ms 10.0 --fail-on-regression
 
       - name: Install Node.js 22 (promptfoo runtime)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
